@@ -82,7 +82,7 @@ Com o PostgreSQL e o RabbitMQ no ar (o `docker compose` do OdontoPrime sobe os d
 DB_USUARIO=postgres DB_SENHA=sua-senha RABBIT_USUARIO=admin RABBIT_SENHA=admin ./mvnw spring-boot:run
 ```
 
-O banco padrão é `notificacao`, criado pelo compose do OdontoPrime. As migrations do Flyway rodam na subida, e as filas e bindings são declarados automaticamente.
+O banco padrão é `gestao`, criado pelo compose do OdontoPrime (quem subiu o compose antes da versão 1.1.0 precisa rodar `docker compose down -v` uma vez pra ele ser criado). As migrations do Flyway rodam na subida, e as filas e bindings são declarados automaticamente.
 
 ## Testes
 
