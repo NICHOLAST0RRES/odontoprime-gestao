@@ -1,4 +1,4 @@
-package com.clinica.notificacao.processamento;
+package com.odontoprime.gestao.relacionamento.processamento;
 
 
 import org.springframework.amqp.core.Message;

@@ -1,22 +1,50 @@
-# Notificação Clínica
+# OdontoPrime Gestão
 
-Microserviço consumidor de eventos de uma API de clínica odontológica. Escuta os eventos de agendamento publicados no RabbitMQ e dispara as notificações correspondentes ao paciente.
+Sistema Java do [OdontoPrime](https://github.com/NICHOLAST0RRES/OdontoPrime). O OdontoPrime tem dois sistemas, um por stack, que conversam por eventos no RabbitMQ:
 
-Faz parte de um sistema distribuído poliglota: a API de negócio é .NET 10, este worker é Java 21 com Spring Boot 4. Os dois se comunicam exclusivamente por mensageria — **este serviço não tem acesso ao banco de dados da clínica**.
+- **Atendimento (.NET 10):** cadastro, agenda, consultas, servidor MCP e telas da recepção.
+- **Gestão (este repositório, Java 17 com Spring Boot 4):** relacionamento com o paciente e, na próxima fase, o financeiro.
 
-## Stack
+O Gestão é um **monólito modular** com o [Spring Modulith](https://spring.io/projects/spring-modulith): cada área de negócio é um módulo com fronteira verificada por teste. Um módulo pode virar um serviço separado no dia em que houver motivo, sem reescrever a regra de negócio.
 
-| Componente | Versão |
-|---|---|
-| Java | 21 |
-| Spring Boot | 4.1.1 |
-| Spring AMQP | 4.1.1 |
-| Jackson | 3 (`tools.jackson`) |
-| RabbitMQ | 3.x |
+> [!NOTE]
+> Este repositório nasceu como `ms-notificacao-clinica`, o consumidor de eventos da Fase 1. O código de notificação, o Inbox idempotente, o retry e a DLQ continuam aqui, agora dentro do módulo `relacionamento`.
 
-## Arquitetura
+## Módulos
 
-![Topologia RabbitMQ](docs/topologia-rabbitmq.svg)
+| Módulo | Situação | Responsabilidade |
+|---|---|---|
+| `mensageria` | pronto | O que é comum na conversa com o RabbitMQ: o exchange `clinica.eventos` e o conversor JSON |
+| `relacionamento` | em construção (Fase 4) | Recebe os eventos de consulta do Atendimento e registra as notificações. Vai ganhar a política de lembretes, o canal Telegram, a confirmação de presença e o agente de IA |
+| `financeiro` | Fase 5 | Orçamentos, cobranças e pagamentos |
+
+```
+src/main/java/com/odontoprime/gestao/
+├── GestaoApplication.java
+├── mensageria/                     # módulo: infraestrutura de mensageria compartilhada
+│   └── MensageriaConfig.java
+└── relacionamento/                 # módulo: relacionamento com o paciente
+    ├── atendimento/                # eventos recebidos do Atendimento (.NET)
+    ├── entrada/                    # filas, bindings e listener do RabbitMQ
+    └── processamento/              # Inbox: idempotência, ordem e registro da notificação
+```
+
+No Spring Modulith, o pacote raiz de cada módulo é a sua API pública, e os subpacotes são internos. O `ModularidadeTest` falha se um módulo usar a classe interna de outro, se depender de um módulo que não declarou ou se dois módulos formarem um ciclo.
+
+## Eventos consumidos
+
+Publicados pelo Atendimento no exchange topic `clinica.eventos`, em JSON camelCase.
+
+| Routing key | Record | Disparado por |
+|---|---|---|
+| `consulta.agendada` | `ConsultaAgendada` | Criação da consulta |
+| `consulta.cancelada` | `ConsultaCancelada` | Cancelamento |
+| `consulta.reagendada` | `ConsultaReagendada` | Mudança de horário |
+| `lembrete.gerado` | `LembreteDeConsulta` | Véspera da consulta |
+
+Os eventos levam nome e telefone do paciente. É duplicação deliberada: o Gestão funciona sem acessar o banco do Atendimento.
+
+## Mensageria
 
 ### Convenção de nomes
 
@@ -26,97 +54,50 @@ Faz parte de um sistema distribuído poliglota: a API de negócio é .NET 10, es
 | Routing key | `entidade.evento` | `consulta.agendada` |
 | Fila | `sistema.consumidor.entidade.evento` | `clinica.notificacao.consulta.agendada` |
 
-A fila carrega um nível a mais porque **fila pertence ao consumidor**, não ao produtor. Um segundo consumidor dos mesmos eventos (métricas, auditoria) declara `clinica.metricas.consulta.agendada` sem colidir.
+A fila carrega um nível a mais porque **a fila pertence ao consumidor**, não ao produtor. Outro consumidor dos mesmos eventos declara a própria fila sem colidir.
 
 ### Uma fila por tipo de evento
 
-Cada fila tem binding com routing key **exata**, sem curinga. A alternativa — fila única com `consulta.*` — entrega formatos diferentes ao mesmo método, e o Jackson preenche o que casa e deixa o resto nulo, sem lançar exceção. Falha silenciosa.
+Cada fila tem um binding com a routing key **exata**. Uma fila única com `consulta.*` entregaria formatos diferentes ao mesmo método, e o Jackson preencheria o que casa e deixaria o resto nulo, sem lançar exceção. A garantia de tipo vem da topologia.
 
-A garantia de tipo vem da topologia, não do corpo da mensagem: o payload é JSON e não carrega informação de tipo.
+### Consumidor idempotente (Inbox)
 
-### Topic com chave exata
+O RabbitMQ entrega *pelo menos uma vez*, e o Atendimento pode republicar uma mensagem. O `RegistroDeEventos` trata isso numa única transação:
 
-O comportamento hoje é idêntico ao de uma `direct exchange`. A escolha por `topic` é sobre o futuro: exchange é imutável, e migrar exige apagar e recriar, perdendo mensagens no intervalo. Com `topic`, um consumidor futuro pode declarar `consulta.#` sem tocar em nada do que existe.
+1. **Duplicata:** grava o `MessageId` em `mensagens_processadas`. Se já existia, a mensagem é ignorada.
+2. **Ordem:** guarda o último evento de cada consulta pelo `ocorridoEm`. Um evento mais antigo que o último aplicado é descartado.
+3. **Efeito:** só então registra a notificação como pendente.
 
-### Tratamento de falha
+Se algo falhar no meio, nada fica gravado, e o retry reprocessa a mensagem do zero.
 
-Falha no listener dispara 3 tentativas com 2s de intervalo, executadas em memória pelo Spring. Esgotadas as tentativas, a mensagem vai para a `clinica.eventos.dlx` e repousa na `clinica.notificacao.dlq` para inspeção manual.
+### Retry e DLQ
 
-A propriedade `default-requeue-rejected=false` é o que impede o loop infinito de redelivery — sem ela, a configuração de retry não tem efeito prático.
+Uma falha no listener gera até 5 tentativas, com espera de 2s que dobra a cada tentativa até 30s. Esgotadas as tentativas, a mensagem vai para a `clinica.eventos.dlx` e fica na `clinica.notificacao.dlq` para inspeção. O `default-requeue-rejected=false` impede o loop infinito de reentrega.
 
-A DLQ não possui dead letter exchange própria, para não reintroduzir o loop um nível acima.
+## Rodar
 
-## Eventos consumidos
-
-Contratos publicados pela API .NET (projeto `Clinica.Contratos`), serializados em camelCase.
-
-| Routing key | Record | Disparado por |
-|---|---|---|
-| `consulta.agendada` | `ConsultaAgendada` | Criação de consulta |
-| `consulta.cancelada` | `ConsultaCancelada` | Cancelamento |
-| `consulta.reagendada` | `ConsultaReagendada` | Alteração de horário |
-| `lembrete.gerado` | `LembreteDeConsulta` | Scheduler (pendente) |
-
-Todos os eventos carregam nome e telefone do paciente. É duplicação deliberada de dado: permite que o worker opere sem consultar o banco da clínica.
-
-## Configuração
-
-`src/main/resources/application.properties`:
-
-```properties
-spring.rabbitmq.host=localhost
-spring.rabbitmq.port=5672
-spring.rabbitmq.username=admin
-spring.rabbitmq.password=admin
-
-spring.rabbitmq.listener.simple.retry.enabled=true
-spring.rabbitmq.listener.simple.retry.max-attempts=3
-spring.rabbitmq.listener.simple.retry.initial-interval=2000
-spring.rabbitmq.listener.simple.default-requeue-rejected=false
-```
-
-## Execução
-
-Broker:
+Com o PostgreSQL e o RabbitMQ no ar (o `docker compose` do OdontoPrime sobe os dois):
 
 ```bash
-docker run -d --name rabbitmq \
-  -p 5672:5672 -p 15672:15672 \
-  -e RABBITMQ_DEFAULT_USER=admin \
-  -e RABBITMQ_DEFAULT_PASS=admin \
-  rabbitmq:3-management
+DB_USUARIO=postgres DB_SENHA=sua-senha RABBIT_USUARIO=admin RABBIT_SENHA=admin ./mvnw spring-boot:run
 ```
 
-Aplicação:
+O banco padrão é `notificacao`, criado pelo compose do OdontoPrime. As migrations do Flyway rodam na subida, e as filas e bindings são declarados automaticamente.
+
+## Testes
 
 ```bash
-./mvnw spring-boot:run
+./mvnw verify
 ```
 
-Exchanges, filas e bindings são declarados automaticamente na subida. Painel de administração em `http://localhost:15672`.
+| Teste | O que protege |
+|---|---|
+| `ModularidadeTest` | A fronteira entre os módulos. Roda sem Docker |
+| `RegistroDeEventosTest` | Idempotência, ordem dos eventos e rollback completo em caso de falha |
+| `ContratoDosEventosTest` | Que o Gestão lê os eventos exatamente como o Atendimento publica |
 
-## Estrutura
+Os testes de integração sobem PostgreSQL e RabbitMQ reais com Testcontainers, então precisam do Docker.
 
-```
-src/main/java/com/clinica/notificacao/
-├── config/
-│   └── RabbitMqConfig.java      # exchanges, filas, bindings, converter
-├── evento/
-│   ├── ConsultaAgendada.java
-│   ├── ConsultaCancelada.java
-│   ├── ConsultaReagendada.java
-│   └── LembreteDeConsulta.java
-└── listener/
-    └── ConsultaListener.java    # um método tipado por fila
-```
+## Imagem
 
-## Notas de implementação
-
-**Jackson 3.** O Spring Boot 4 migrou para o Jackson 3, cujo pacote raiz é `tools.jackson` (o 2.x era `com.fasterxml.jackson`). O starter do AMQP não traz a dependência; ela é declarada explicitamente, sem versão, delegando ao BOM.
-
-**Nomes de fila como constantes.** `@RabbitListener(queues = RabbitMqConfig.FILA_AGENDADA)` em vez de string literal. O nome existe em um lugar só, e uma renomeação quebra na compilação em vez de criar silenciosamente uma fila vazia no broker.
-
-**Bindings injetados por nome.** Os parâmetros dos métodos `@Bean` de binding casam com os nomes dos métodos de fila. Uma renomeação inconsistente falha na subida da aplicação, não em runtime.
-
-## Pendências
-
+O CI roda os testes em cada push e pull request. Em push na `main` ou numa tag `v*`, publica a imagem `ghcr.io/nicholast0rres/odontoprime-gestao`.

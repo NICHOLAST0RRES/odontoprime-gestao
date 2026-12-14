@@ -1,4 +1,4 @@
-package com.clinica.notificacao;
+package com.odontoprime.gestao;
 
 
 import org.junit.jupiter.api.BeforeEach;

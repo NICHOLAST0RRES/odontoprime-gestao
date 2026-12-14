@@ -1,7 +1,7 @@
-package com.clinica.notificacao.contrato;
+package com.odontoprime.gestao.relacionamento.atendimento;
 
-import com.clinica.notificacao.TesteDeIntegracao;
-import com.clinica.notificacao.config.RabbitMqConfig;
+import com.odontoprime.gestao.TesteDeIntegracao;
+import com.odontoprime.gestao.mensageria.MensageriaConfig;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.amqp.core.MessageBuilder;
@@ -34,7 +34,7 @@ class ContratoDosEventosTest extends TesteDeIntegracao {
         UUID messageId = UUID.randomUUID();
 
         // Publica como o relay do .NET publica: JSON cru, content type e MessageId.
-        rabbit.send(RabbitMqConfig.EXCHANGE, routingKey, MessageBuilder.withBody(json)
+        rabbit.send(MensageriaConfig.EXCHANGE, routingKey, MessageBuilder.withBody(json)
                 .setContentType(MessageProperties.CONTENT_TYPE_JSON)
                 .setMessageId(messageId.toString())
                 .build());

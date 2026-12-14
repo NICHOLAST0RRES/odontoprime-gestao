@@ -1,13 +1,16 @@
-package com.clinica.notificacao.evento;
+package com.odontoprime.gestao.relacionamento.atendimento;
 
 import java.time.OffsetDateTime;
 import java.util.UUID;
 
-public record ConsultaCancelada(
+public record LembreteDeConsulta(
         UUID consultaId,
         String pacienteNome,
         String pacienteTelefone,
-        OffsetDateTime  dataHoraOriginal,
+        String profissionalNome,
+        OffsetDateTime dataHora,
         OffsetDateTime ocorridoEm
 ) {
+
+
 }

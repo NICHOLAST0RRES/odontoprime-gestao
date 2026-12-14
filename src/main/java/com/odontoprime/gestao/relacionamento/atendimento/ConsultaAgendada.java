@@ -1,4 +1,4 @@
-package com.clinica.notificacao.evento;
+package com.odontoprime.gestao.relacionamento.atendimento;
 
 import java.time.OffsetDateTime;
 import java.util.UUID;

@@ -1,11 +1,10 @@
-package com.clinica.notificacao.listener;
+package com.odontoprime.gestao.relacionamento.entrada;
 
-import com.clinica.notificacao.config.RabbitMqConfig;
-import com.clinica.notificacao.evento.ConsultaAgendada;
-import com.clinica.notificacao.evento.ConsultaCancelada;
-import com.clinica.notificacao.evento.ConsultaReagendada;
-import com.clinica.notificacao.evento.LembreteDeConsulta;
-import com.clinica.notificacao.processamento.RegistroDeEventos;
+import com.odontoprime.gestao.relacionamento.atendimento.ConsultaAgendada;
+import com.odontoprime.gestao.relacionamento.atendimento.ConsultaCancelada;
+import com.odontoprime.gestao.relacionamento.atendimento.ConsultaReagendada;
+import com.odontoprime.gestao.relacionamento.atendimento.LembreteDeConsulta;
+import com.odontoprime.gestao.relacionamento.processamento.RegistroDeEventos;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.amqp.core.Message;
@@ -25,22 +24,22 @@ public class ConsultaListener {
         this.registro = registro;
     }
 
-    @RabbitListener(queues = RabbitMqConfig.FILA_AGENDADA)
+    @RabbitListener(queues = FilasDoRelacionamento.FILA_AGENDADA)
     public void aoAgendar(ConsultaAgendada evento, Message mensagem) {
         processar(mensagem, "ConsultaAgendada", evento.consultaId(), evento.ocorridoEm(), true);
     }
 
-    @RabbitListener(queues = RabbitMqConfig.FILA_CANCELADA)
+    @RabbitListener(queues = FilasDoRelacionamento.FILA_CANCELADA)
     public void aoCancelar(ConsultaCancelada evento, Message mensagem) {
         processar(mensagem, "ConsultaCancelada", evento.consultaId(), evento.ocorridoEm(), true);
     }
 
-    @RabbitListener(queues = RabbitMqConfig.FILA_REAGENDADA)
+    @RabbitListener(queues = FilasDoRelacionamento.FILA_REAGENDADA)
     public void aoReagendar(ConsultaReagendada evento, Message mensagem) {
         processar(mensagem, "ConsultaReagendada", evento.consultaId(), evento.ocorridoEm(), true);
     }
 
-    @RabbitListener(queues = RabbitMqConfig.FILA_LEMBRETE)
+    @RabbitListener(queues = FilasDoRelacionamento.FILA_LEMBRETE)
     public void aoLembrar(LembreteDeConsulta evento, Message mensagem) {
         processar(mensagem, "LembreteDeConsulta", evento.consultaId(), evento.ocorridoEm(), false);
     }
