@@ -14,9 +14,12 @@ public abstract class TesteDeIntegracao {
     @Autowired
     protected JdbcTemplate jdbc;
 
+    @Autowired
+    protected RelogioDeTeste relogio;
+
     @BeforeEach
     void limparBanco() {
-        jdbc.execute("truncate table notificacoes, mensagens_processadas, ultimo_evento_por_consulta");
+        jdbc.execute("truncate table lembretes, notificacoes, mensagens_processadas, ultimo_evento_por_consulta");
     }
 
     protected int contar(String tabela) {

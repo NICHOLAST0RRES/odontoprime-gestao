@@ -9,8 +9,10 @@ import com.odontoprime.gestao.relacionamento.lembretes.DadosDaConsulta;
 import com.odontoprime.gestao.relacionamento.processamento.RegistroDeEventos;
 import com.odontoprime.gestao.relacionamento.processamento.RegistroDeEventos.Resultado;
 import org.springframework.amqp.core.Message;
+import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+@Service
 public class VerificaInboxEgeraLembrete {
 
 
