@@ -54,7 +54,7 @@ jobs:
         uses: docker/metadata-action@v5
         with:
           # Minúsculas: o GHCR recusa maiúsculas no nome.
-          images: ghcr.io/nicholast0rres/ms-notificacao-clinica
+          images: ghcr.io/nicholast0rres/odontoprime-gestao
           tags: |
             type=sha,format=short
             type=semver,pattern={{version}}

@@ -1,7 +1,7 @@
-package com.clinica.notificacao.processamento;
+package com.odontoprime.gestao.relacionamento.processamento;
 
-import com.clinica.notificacao.TesteDeIntegracao;
-import com.clinica.notificacao.processamento.RegistroDeEventos.Resultado;
+import com.odontoprime.gestao.TesteDeIntegracao;
+import com.odontoprime.gestao.relacionamento.processamento.RegistroDeEventos.Resultado;
 import org.junit.jupiter.api.Test;
 import org.springframework.amqp.core.Message;
 import org.springframework.amqp.core.MessageBuilder;
