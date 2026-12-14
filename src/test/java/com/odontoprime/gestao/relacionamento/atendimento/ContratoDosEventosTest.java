@@ -25,8 +25,7 @@ class ContratoDosEventosTest extends TesteDeIntegracao {
     @CsvSource({
             "consulta-agendada.json,    consulta.agendada,   ConsultaAgendada,   0199f000-0000-7000-8000-000000000001",
             "consulta-cancelada.json,   consulta.cancelada,  ConsultaCancelada,  0199f000-0000-7000-8000-000000000002",
-            "consulta-reagendada.json,  consulta.reagendada, ConsultaReagendada, 0199f000-0000-7000-8000-000000000003",
-            "lembrete-de-consulta.json, lembrete.gerado,     LembreteDeConsulta, 0199f000-0000-7000-8000-000000000004"
+            "consulta-reagendada.json,  consulta.reagendada, ConsultaReagendada, 0199f000-0000-7000-8000-000000000003"
     })
     void consumidorLeOEventoDoJeitoQueODotNetPublica(String arquivo, String routingKey, String tipo, UUID consultaId)
             throws IOException {

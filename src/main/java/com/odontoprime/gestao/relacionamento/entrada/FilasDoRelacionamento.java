@@ -16,7 +16,6 @@ public class FilasDoRelacionamento {
     public static final String FILA_AGENDADA   = "clinica.notificacao.consulta.agendada";
     public static final String FILA_CANCELADA  = "clinica.notificacao.consulta.cancelada";
     public static final String FILA_REAGENDADA = "clinica.notificacao.consulta.reagendada";
-    public static final String FILA_LEMBRETE   = "clinica.notificacao.lembrete.gerado";
 
     public static final String DLX = "clinica.eventos.dlx";
     public static final String FILA_DLQ = "clinica.notificacao.dlq";
@@ -52,11 +51,6 @@ public class FilasDoRelacionamento {
     }
 
     @Bean
-    public Queue lembreteQueue() {
-        return QueueBuilder.durable(FILA_LEMBRETE).deadLetterExchange(DLX).build();
-    }
-
-    @Bean
     public Binding agendadaBinding(Queue agendadaQueue, TopicExchange eventosExchange) {
         return BindingBuilder.bind(agendadaQueue).to(eventosExchange).with("consulta.agendada");
     }
@@ -69,10 +63,5 @@ public class FilasDoRelacionamento {
     @Bean
     public Binding reagendadaBinding(Queue reagendadaQueue, TopicExchange eventosExchange) {
         return BindingBuilder.bind(reagendadaQueue).to(eventosExchange).with("consulta.reagendada");
-    }
-
-    @Bean
-    public Binding lembreteBinding(Queue lembreteQueue, TopicExchange eventosExchange) {
-        return BindingBuilder.bind(lembreteQueue).to(eventosExchange).with("lembrete.gerado");
     }
 }
