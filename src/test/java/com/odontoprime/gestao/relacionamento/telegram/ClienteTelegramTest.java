@@ -1,0 +1,91 @@
+package com.odontoprime.gestao.relacionamento.telegram;
+
+import com.odontoprime.gestao.relacionamento.telegram.ApiDoTelegram.Update;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.client.MockRestServiceServer;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
+
+import java.time.Duration;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.jsonPath;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withBadRequest;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
+
+/**
+ * Protege o contrato com a Bot API, com um servidor HTTP falso no lugar do Telegram:
+ * o JSON em snake_case chega aos records, o botão de contato sai no formato certo
+ * e um erro da API vira exceção em vez de passar em silêncio.
+ */
+class ClienteTelegramTest {
+
+    private static final String API = "https://api.telegram.org/botTOKEN";
+
+    private MockRestServiceServer servidor;
+    private ClienteTelegram cliente;
+
+    @BeforeEach
+    void montar() {
+        RestClient.Builder builder = RestClient.builder().baseUrl(API);
+        servidor = MockRestServiceServer.bindTo(builder).build();
+        cliente = new ClienteTelegram(builder.build(), Duration.ofSeconds(25));
+    }
+
+    @Test
+    void leOContatoDoGetUpdates() {
+        servidor.expect(requestTo(API + "/getUpdates?offset=7&timeout=25"))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("""
+                        {"ok": true, "result": [{
+                            "update_id": 7,
+                            "message": {
+                                "message_id": 1, "date": 1700000000,
+                                "chat": {"id": 42, "type": "private"},
+                                "from": {"id": 99, "is_bot": false, "first_name": "Ana"},
+                                "contact": {"phone_number": "+5571999998888", "first_name": "Ana", "user_id": 99}
+                            }
+                        }]}
+                        """, MediaType.APPLICATION_JSON));
+
+        List<Update> updates = cliente.buscarAtualizacoes(7);
+
+        assertThat(updates).hasSize(1);
+        Update update = updates.get(0);
+        assertThat(update.updateId()).isEqualTo(7);
+        assertThat(update.message().chat().id()).isEqualTo(42);
+        assertThat(update.message().chat().privado()).isTrue();
+        assertThat(update.message().contact().telefone()).isEqualTo("+5571999998888");
+        assertThat(update.message().contact().ehDe(99)).isTrue();
+        servidor.verify();
+    }
+
+    @Test
+    void pedirTelefoneMandaOBotaoDeContato() {
+        servidor.expect(requestTo(API + "/sendMessage"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(jsonPath("$.chat_id").value(42))
+                .andExpect(jsonPath("$.reply_markup.keyboard[0][0].request_contact").value(true))
+                .andRespond(withSuccess("{\"ok\": true, \"result\": {}}", MediaType.APPLICATION_JSON));
+
+        cliente.pedirTelefone(42, "Compartilhe seu telefone");
+
+        servidor.verify();
+    }
+
+    @Test
+    void erroDaApiViraExcecao() {
+        servidor.expect(requestTo(API + "/sendMessage"))
+                .andRespond(withBadRequest().body("{\"ok\": false, \"description\": \"chat not found\"}"));
+
+        assertThatThrownBy(() -> cliente.enviarMensagem(42, "oi"))
+                .isInstanceOf(RestClientException.class);
+    }
+}
