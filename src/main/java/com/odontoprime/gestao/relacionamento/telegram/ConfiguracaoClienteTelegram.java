@@ -1,6 +1,5 @@
 package com.odontoprime.gestao.relacionamento.telegram;
 
-
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -10,6 +9,7 @@ import org.springframework.web.client.RestClient;
 import java.net.http.HttpClient;
 import java.time.Duration;
 
+/** Monta o ClienteTelegram com o token na URL e o tempo de leitura maior que a espera do polling. */
 @Configuration
 @EnableConfigurationProperties(PropriedadesDoTelegram.class)
 public class ConfiguracaoClienteTelegram {

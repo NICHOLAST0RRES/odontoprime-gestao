@@ -3,12 +3,13 @@ package com.odontoprime.gestao.relacionamento.telegram;
 import com.odontoprime.gestao.relacionamento.telegram.ApiDoTelegram.Mensagem;
 import com.odontoprime.gestao.relacionamento.telegram.ApiDoTelegram.Update;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+
 import java.time.Clock;
 import java.time.OffsetDateTime;
 import java.util.Optional;
 
-import org.springframework.stereotype.Service;
-
+/** Liga a conversa do Telegram ao telefone do paciente. */
 @Service
 public class VinculoDoTelegram {
 
@@ -31,7 +32,10 @@ public class VinculoDoTelegram {
     public void tratar(Update update) {
         Mensagem mensagem = update.message();
         if (mensagem == null || mensagem.from() == null) {
-            return; // edições, entradas em grupo e outros tipos de update não interessam
+            return; // edições e outros tipos de update não interessam
+        }
+        if (!mensagem.chat().privado()) {
+            return; // num grupo, o chat_id é do grupo: os avisos do paciente iriam pra todo mundo
         }
         long chatId = mensagem.chat().id();
 

@@ -1,0 +1,93 @@
+package com.odontoprime.gestao.relacionamento.telegram;
+
+import com.odontoprime.gestao.TesteDeIntegracao;
+import com.odontoprime.gestao.relacionamento.telegram.ApiDoTelegram.Chat;
+import com.odontoprime.gestao.relacionamento.telegram.ApiDoTelegram.Contato;
+import com.odontoprime.gestao.relacionamento.telegram.ApiDoTelegram.Mensagem;
+import com.odontoprime.gestao.relacionamento.telegram.ApiDoTelegram.Update;
+import com.odontoprime.gestao.relacionamento.telegram.ApiDoTelegram.Usuario;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+
+/**
+ * Protege a regra de quem pode vincular qual telefone, com o banco de verdade e o
+ * ClienteTelegram simulado da classe base. Os testes do contato de outra pessoa e do grupo
+ * são os que impedem os avisos de um paciente de chegarem a quem não deve.
+ */
+class VinculoDoTelegramTest extends TesteDeIntegracao {
+
+    @Autowired
+    private VinculoDoTelegram vinculo;
+
+    @Test
+    void contatoProprioVinculaOTelefoneNormalizado() {
+        vinculo.tratar(contato(42, 99, 99L, "+55 71 99999-8888"));
+
+        assertThat(chatDo("5571999998888")).isEqualTo(42L);
+        verify(telegram).enviarMensagem(42, VinculoDoTelegram.VINCULADO);
+    }
+
+    @Test
+    void contatoDeOutraPessoaNaoVincula() {
+        vinculo.tratar(contato(42, 99, 77L, "5571999998888"));
+
+        assertThat(contar("contatos_telegram")).isZero();
+        verify(telegram).pedirTelefone(42, VinculoDoTelegram.SO_O_PROPRIO_CONTATO);
+    }
+
+    @Test
+    void textoQualquerPedeOTelefone() {
+        vinculo.tratar(new Update(1, new Mensagem(new Chat(42, "private"), new Usuario(99), "/start", null)));
+
+        assertThat(contar("contatos_telegram")).isZero();
+        verify(telegram).pedirTelefone(42, VinculoDoTelegram.BOAS_VINDAS);
+    }
+
+    @Test
+    void telefoneEstrangeiroNaoVincula() {
+        vinculo.tratar(contato(42, 99, 99L, "14155550100"));
+
+        assertThat(contar("contatos_telegram")).isZero();
+        verify(telegram).enviarMensagem(42, VinculoDoTelegram.SO_TELEFONE_DO_BRASIL);
+    }
+
+    @Test
+    void mesmoTelefoneEmOutraConversaPassaAValerANova() {
+        vinculo.tratar(contato(42, 99, 99L, "5571999998888"));
+        vinculo.tratar(contato(43, 99, 99L, "5571999998888"));
+
+        assertThat(contar("contatos_telegram")).isEqualTo(1);
+        assertThat(chatDo("5571999998888")).isEqualTo(43L);
+    }
+
+    @Test
+    void contatoMandadoNumGrupoNaoVincula() {
+        Mensagem noGrupo = new Mensagem(new Chat(-100, "group"), new Usuario(99), null,
+                new Contato("5571999998888", 99L));
+
+        vinculo.tratar(new Update(1, noGrupo));
+
+        assertThat(contar("contatos_telegram")).isZero();
+        verifyNoInteractions(telegram);
+    }
+
+    @Test
+    void updateSemMensagemEIgnorado() {
+        vinculo.tratar(new Update(1, null));
+
+        verifyNoInteractions(telegram);
+    }
+
+    private static Update contato(long chat, long remetente, Long donoDoContato, String telefone) {
+        return new Update(1, new Mensagem(new Chat(chat, "private"), new Usuario(remetente), null,
+                new Contato(telefone, donoDoContato)));
+    }
+
+    private Long chatDo(String telefone) {
+        return jdbc.queryForObject("select chat_id from contatos_telegram where telefone = ?", Long.class, telefone);
+    }
+}

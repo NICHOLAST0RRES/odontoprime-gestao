@@ -10,6 +10,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 
+/** Cliente da Bot API do Telegram, só com as chamadas que o Gestão usa. */
 public class ClienteTelegram {
 
     private static final ParameterizedTypeReference<Resposta<List<Update>>> LISTA_DE_UPDATES =

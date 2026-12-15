@@ -3,6 +3,7 @@ package com.odontoprime.gestao.relacionamento.telegram;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
+/** O pedaço da Bot API do Telegram que o Gestão lê. */
 public final class ApiDoTelegram {
 
     private ApiDoTelegram() {
@@ -21,7 +22,12 @@ public final class ApiDoTelegram {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    public record Chat(long id) {
+    public record Chat(long id, String type) {
+
+        /** Conversa direta com o bot. Grupos e canais ficam de fora. */
+        public boolean privado() {
+            return "private".equals(type);
+        }
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
