@@ -1,11 +1,13 @@
 package com.odontoprime.gestao;
 
 
+import com.odontoprime.gestao.relacionamento.telegram.ClienteTelegram;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 @SpringBootTest(properties = "gestao.lembretes.atraso-inicial=PT24H")
 @Import(InfraDeTeste.class)
@@ -14,12 +16,16 @@ public abstract class TesteDeIntegracao {
     @Autowired
     protected JdbcTemplate jdbc;
 
+    // Nenhum teste fala com o Telegram de verdade. Fica na base pra todos compartilharem o mesmo contexto.
+    @MockitoBean
+    protected ClienteTelegram telegram;
+
     @Autowired
     protected RelogioDeTeste relogio;
 
     @BeforeEach
     void limparBanco() {
-        jdbc.execute("truncate table lembretes, notificacoes, mensagens_processadas, ultimo_evento_por_consulta");
+        jdbc.execute("truncate table contatos_telegram, lembretes, notificacoes, mensagens_processadas, ultimo_evento_por_consulta");
     }
 
     protected int contar(String tabela) {
