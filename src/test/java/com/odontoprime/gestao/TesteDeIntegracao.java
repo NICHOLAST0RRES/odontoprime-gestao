@@ -9,7 +9,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
-@SpringBootTest(properties = "gestao.lembretes.atraso-inicial=PT24H")
+@SpringBootTest(properties = {"gestao.lembretes.atraso-inicial=PT24H", "gestao.telegram.token="})
 @Import(InfraDeTeste.class)
 public abstract class TesteDeIntegracao {
 
