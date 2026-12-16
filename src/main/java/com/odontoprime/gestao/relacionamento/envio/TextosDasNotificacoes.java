@@ -33,7 +33,7 @@ public class TextosDasNotificacoes {
                     .formatted(nome, comQuem, quando(n.dataHoraAnterior()), quando(n.dataHora()));
             case "ConsultaCancelada" -> "Olá, %s. Sua consulta de %s foi cancelada. Para marcar outro horário, fale com a clínica."
                     .formatted(nome, quando(n.dataHora()));
-            case "LembreteDeConsulta" -> "RESERVA".equals(n.lembrete())
+            case "LembreteDeConsulta" -> "DUAS_HORAS".equals(n.lembrete())
                     ? "Lembrete: %s, sua consulta%s é hoje, às %s.".formatted(nome, comQuem, hora(n.dataHora()))
                     : "Lembrete: %s, sua consulta%s é amanhã, %s.".formatted(nome, comQuem, quando(n.dataHora()));
             default -> throw new IllegalArgumentException("Tipo de notificação sem texto: " + n.tipo());

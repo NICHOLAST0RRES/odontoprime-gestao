@@ -37,14 +37,14 @@ class VerificaInboxEgeraLembreteTest extends TesteDeIntegracao {
     }
 
     @Test
-    void agendarCriaOLembreteDaVespera() {
+    void agendarCriaOLembreteDaVesperaEODeDuasHoras() {
         verificador.aoAgendar(agendada(em(15, 9, 0), em(12, 10, 0)), mensagem());
 
-        assertThat(lembretesAgendados()).containsExactly(em(14, 18, 0).toInstant());
+        assertThat(lembretesAgendados()).containsExactly(em(14, 18, 0).toInstant(), em(15, 7, 0).toInstant());
     }
 
     @Test
-    void marcadaDepoisDasDezoitoDaVesperaRecebeOReserva() {
+    void marcadaDepoisDasDezoitoDaVesperaSoRecebeODeDuasHoras() {
         relogio.ajustar(em(14, 20, 0));
 
         verificador.aoAgendar(agendada(em(15, 9, 0), em(14, 20, 0)), mensagem());
@@ -53,33 +53,33 @@ class VerificaInboxEgeraLembreteTest extends TesteDeIntegracao {
     }
 
     @Test
-    void mesmaMensagemDuasVezesCriaUmLembreteSo() {
+    void mesmaMensagemDuasVezesNaoDuplicaOsLembretes() {
         Message mensagem = mensagem();
 
         verificador.aoAgendar(agendada(em(15, 9, 0), em(12, 10, 0)), mensagem);
         verificador.aoAgendar(agendada(em(15, 9, 0), em(12, 10, 0)), mensagem);
 
-        assertThat(contar("lembretes")).isEqualTo(1);
+        assertThat(contar("lembretes")).isEqualTo(2);
     }
 
     @Test
-    void reagendarTrocaOLembrete() {
+    void reagendarTrocaOsLembretesSemSomar() {
         verificador.aoAgendar(agendada(em(15, 9, 0), em(12, 10, 0)), mensagem());
 
         verificador.aoReagendar(reagendada(em(15, 9, 0), em(16, 14, 0), em(12, 11, 0)), mensagem());
 
-        assertThat(lembretesAgendados()).containsExactly(em(15, 18, 0).toInstant());
-        assertThat(contarComStatus("CANCELADO")).isEqualTo(1);
+        assertThat(lembretesAgendados()).containsExactly(em(15, 18, 0).toInstant(), em(16, 12, 0).toInstant());
+        assertThat(contarComStatus("CANCELADO")).isEqualTo(2);
     }
 
     @Test
-    void cancelarCancelaOLembrete() {
+    void cancelarCancelaOsDoisLembretes() {
         verificador.aoAgendar(agendada(em(15, 9, 0), em(12, 10, 0)), mensagem());
 
         verificador.aoCancelar(cancelada(em(15, 9, 0), em(12, 11, 0)), mensagem());
 
         assertThat(lembretesAgendados()).isEmpty();
-        assertThat(contarComStatus("CANCELADO")).isEqualTo(1);
+        assertThat(contarComStatus("CANCELADO")).isEqualTo(2);
     }
 
     @Test
@@ -97,6 +97,7 @@ class VerificaInboxEgeraLembreteTest extends TesteDeIntegracao {
         return jdbc.query("""
                 select enviar_em from lembretes
                 where consulta_id = ? and status = 'AGENDADO'
+                order by enviar_em
                 """, (rs, i) -> rs.getObject("enviar_em", OffsetDateTime.class).toInstant(), CONSULTA);
     }
 

@@ -47,8 +47,8 @@ class TextosDasNotificacoesTest {
     }
 
     @Test
-    void lembreteReservaFalaSoDaHora() {
-        assertThat(textos.montar(notificacao("LembreteDeConsulta", "RESERVA", "Dra. Ana", QUINTA_9H, null)))
+    void lembreteDeDuasHorasFalaSoDaHora() {
+        assertThat(textos.montar(notificacao("LembreteDeConsulta", "DUAS_HORAS", "Dra. Ana", QUINTA_9H, null)))
                 .isEqualTo("Lembrete: Maria, sua consulta com Dra. Ana é hoje, às 09:00.");
     }
 

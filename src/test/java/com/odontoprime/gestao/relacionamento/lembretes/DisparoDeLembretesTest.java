@@ -83,7 +83,9 @@ public class DisparoDeLembretesTest extends TesteDeIntegracao {
     }
 
     private String statusDoLembrete() {
-        return jdbc.queryForObject("select status from lembretes where consulta_id = ?", String.class, CONSULTA);
+        // A consulta tem dois lembretes: estes testes acompanham o da véspera.
+        return jdbc.queryForObject("select status from lembretes where consulta_id = ? and tipo = 'VESPERA'",
+                String.class, CONSULTA);
     }
 
     private int notificacoesDeLembrete() {
