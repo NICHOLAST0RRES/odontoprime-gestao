@@ -1,5 +1,6 @@
 package com.odontoprime.gestao.relacionamento.envio;
 
+import com.odontoprime.gestao.relacionamento.confirmacao.RespostaDoPaciente;
 import org.junit.jupiter.api.Test;
 
 import java.time.OffsetDateTime;
@@ -41,15 +42,25 @@ class TextosDasNotificacoesTest {
     }
 
     @Test
-    void lembreteDaVespera() {
+    void lembreteDaVesperaPedeConfirmacao() {
         assertThat(textos.montar(notificacao("LembreteDeConsulta", "VESPERA", "Dra. Ana", QUINTA_9H, null)))
-                .isEqualTo("Lembrete: Maria, sua consulta com Dra. Ana é amanhã, quinta-feira, 15/10, às 09:00.");
+                .isEqualTo("Lembrete: Maria, sua consulta com Dra. Ana é amanhã, quinta-feira, 15/10, às 09:00. "
+                        + "Você confirma a presença?");
     }
 
     @Test
-    void lembreteDeDuasHorasFalaSoDaHora() {
+    void lembreteDeDuasHorasSemRespostaPedeConfirmacao() {
         assertThat(textos.montar(notificacao("LembreteDeConsulta", "DUAS_HORAS", "Dra. Ana", QUINTA_9H, null)))
-                .isEqualTo("Lembrete: Maria, sua consulta com Dra. Ana é hoje, às 09:00.");
+                .isEqualTo("Lembrete: Maria, sua consulta com Dra. Ana é hoje, às 09:00. Você confirma a presença?");
+    }
+
+    @Test
+    void lembreteDeDuasHorasDeQuemConfirmouSoAvisa() {
+        NotificacaoPendente confirmada = new NotificacaoPendente(UUID.randomUUID(), "LembreteDeConsulta", 0,
+                "Maria Souza", "71999998888", "Dra. Ana", "DUAS_HORAS", QUINTA_9H, null, RespostaDoPaciente.CONFIRMADA);
+
+        assertThat(textos.montar(confirmada))
+                .isEqualTo("Até daqui a pouco, Maria! Sua consulta com Dra. Ana é hoje, às 09:00.");
     }
 
     @Test
@@ -67,6 +78,6 @@ class TextosDasNotificacoesTest {
     private static NotificacaoPendente notificacao(String tipo, String lembrete, String profissional,
                                                    OffsetDateTime dataHora, OffsetDateTime anterior) {
         return new NotificacaoPendente(UUID.randomUUID(), tipo, 0, "Maria Souza", "71999998888",
-                profissional, lembrete, dataHora, anterior);
+                profissional, lembrete, dataHora, anterior, null);
     }
 }

@@ -1,5 +1,6 @@
 package com.odontoprime.gestao.relacionamento.telegram;
 
+import com.odontoprime.gestao.relacionamento.telegram.ToqueNoLembrete;
 import com.odontoprime.gestao.relacionamento.telegram.ApiDoTelegram.Update;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -18,15 +19,18 @@ class ReceptorDoTelegram {
     private final ClienteTelegram telegram;
     private final VinculoDoTelegram vinculo;
     private final PropriedadesDoTelegram propriedades;
+    private final ToqueNoLembrete toqueNoLembrete;
 
     // Em memória: depois de reiniciar, o Telegram reenvia o que não foi confirmado,
     // e a vinculação é idempotente.
     private long proximoUpdate = 0;
 
-    ReceptorDoTelegram(ClienteTelegram telegram, VinculoDoTelegram vinculo, PropriedadesDoTelegram propriedades) {
+    ReceptorDoTelegram(ClienteTelegram telegram, VinculoDoTelegram vinculo, PropriedadesDoTelegram propriedades , ToqueNoLembrete toqueNoLembrete) {
         this.telegram = telegram;
         this.vinculo = vinculo;
         this.propriedades = propriedades;
+        this.toqueNoLembrete = toqueNoLembrete;
+
     }
 
     @Scheduled(fixedDelayString = "${gestao.telegram.intervalo-do-polling:PT1S}")
@@ -48,12 +52,17 @@ class ReceptorDoTelegram {
             // Avança antes de tratar: uma mensagem que sempre falha não trava as outras.
             proximoUpdate = update.updateId() + 1;
             try {
-                vinculo.tratar(update);
+                if (update.toque() != null) {
+                    toqueNoLembrete.tratar(update.toque());
+                } else {
+                    vinculo.tratar(update);
+                }
             } catch (RestClientException e) {
                 log.warn("Falha ao responder o update {} ({})", update.updateId(), e.getClass().getSimpleName());
             } catch (RuntimeException e) {
                 log.warn("Falha ao tratar o update {}", update.updateId(), e);
             }
+
         }
     }
 }

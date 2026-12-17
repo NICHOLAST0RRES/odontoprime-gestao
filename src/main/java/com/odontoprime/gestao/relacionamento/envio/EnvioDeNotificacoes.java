@@ -1,5 +1,7 @@
 package com.odontoprime.gestao.relacionamento.envio;
 
+import com.odontoprime.gestao.relacionamento.telegram.BotoesDoLembrete;
+import com.odontoprime.gestao.relacionamento.confirmacao.RespostaDoPaciente;
 import com.odontoprime.gestao.relacionamento.telegram.ClienteTelegram;
 import com.odontoprime.gestao.relacionamento.telegram.PropriedadesDoTelegram;
 import com.odontoprime.gestao.relacionamento.telegram.Telefones;
@@ -63,16 +65,21 @@ public class EnvioDeNotificacoes {
 
         // Cada tipo de evento guarda a data da consulta num campo: o coalesce junta os três.
         List<NotificacaoPendente> lote = jdbc.query("""
-                select id, tipo, tentativas,
-                       evento->>'pacienteNome'      as paciente_nome,
-                       evento->>'pacienteTelefone'  as paciente_telefone,
-                       evento->>'profissionalNome'  as profissional_nome,
-                       evento->>'lembrete'          as lembrete,
-                       coalesce(evento->>'dataHora', evento->>'dataHoraNova', evento->>'dataHoraOriginal') as data_hora,
-                       evento->>'dataHoraAnterior'  as data_hora_anterior
-                from notificacoes
-                where status = 'PENDENTE'
-                order by criada_em
+                select n.id, n.tipo, n.tentativas,
+                       n.evento->>'pacienteNome'      as paciente_nome,
+                       n.evento->>'pacienteTelefone'  as paciente_telefone,
+                       n.evento->>'profissionalNome'  as profissional_nome,
+                       n.evento->>'lembrete'          as lembrete,
+                       coalesce(n.evento->>'dataHora', n.evento->>'dataHoraNova', n.evento->>'dataHoraOriginal') as data_hora,
+                       n.evento->>'dataHoraAnterior'  as data_hora_anterior,
+                       c.resposta
+                from notificacoes n
+                left join confirmacoes c
+                       on n.tipo = 'LembreteDeConsulta'
+                      and c.consulta_id = n.consulta_id
+                      and c.data_hora_consulta = (n.evento->>'dataHora')::timestamptz
+                where n.status = 'PENDENTE'
+                order by n.criada_em
                 limit ?
                 """, EnvioDeNotificacoes::mapear, TAMANHO_DO_LOTE);
 
@@ -88,6 +95,11 @@ public class EnvioDeNotificacoes {
     private boolean processar(NotificacaoPendente n, OffsetDateTime agora) {
         if (n.dataHora() != null && n.dataHora().isBefore(agora)) {
             mudarStatus(n.id(), "EXPIRADA");
+            return false;
+        }
+
+        if (n.ehLembreteDeDuasHoras() && n.resposta() == RespostaDoPaciente.REMARCACAO) {
+            mudarStatus(n.id(), "DISPENSADA"); // o paciente já disse que não vem nesse horário
             return false;
         }
 
@@ -107,8 +119,14 @@ public class EnvioDeNotificacoes {
         }
 
         try {
-            telegram.enviarMensagem(chatId.get(), texto);
-            jdbc.update("update notificacoes set status = 'ENVIADA', enviada_em = ? where id = ?", agora, n.id());
+            if (n.pedeResposta()) {
+                telegram.enviarComBotoes(chatId.get(), texto, BotoesDoLembrete.para(n.id()));
+            } else {
+                telegram.enviarMensagem(chatId.get(), texto);
+            }
+            // O chat_id fica guardado: um toque nos botões só vale se vier dessa conversa.
+            jdbc.update("update notificacoes set status = 'ENVIADA', enviada_em = ?, chat_id = ? where id = ?",
+                    agora, chatId.get(), n.id());
             return true;
         } catch (HttpClientErrorException e) {
             int codigo = e.getStatusCode().value();
@@ -156,7 +174,9 @@ public class EnvioDeNotificacoes {
                 rs.getString("profissional_nome"),
                 rs.getString("lembrete"),
                 instante(rs.getString("data_hora")),
-                instante(rs.getString("data_hora_anterior")));
+                instante(rs.getString("data_hora_anterior")),
+                rs.getString("resposta") == null ? null : RespostaDoPaciente.valueOf(rs.getString("resposta")));
+
     }
 
     private static OffsetDateTime instante(String texto) {

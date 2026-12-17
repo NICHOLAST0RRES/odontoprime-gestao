@@ -17,6 +17,9 @@ public class ClienteTelegram {
             new ParameterizedTypeReference<>() {
             };
 
+
+    public record Botao(String texto, String dado) { }
+
     private final RestClient http;
     private final Duration esperaDoPolling;
 
@@ -48,9 +51,34 @@ public class ClienteTelegram {
         enviar(Map.<String, Object>of("chat_id", chatId, "text", texto, "reply_markup", teclado));
     }
 
+    /** Manda o texto com botões inline, todos numa linha, colados na mensagem. */
+    public void enviarComBotoes(long chatId, String texto, List<Botao> botoes) {
+        List<Map<String, Object>> linha = botoes.stream()
+                .map(botao -> Map.<String, Object>of("text", botao.texto(), "callback_data", botao.dado()))
+                .toList();
+        Map<String, Object> teclado = Map.<String, Object>of("inline_keyboard", List.of(linha));
+        enviar(Map.<String, Object>of("chat_id", chatId, "text", texto, "reply_markup", teclado));
+    }
+
+    /** Responde ao toque: para o "carregando" do botão e mostra um aviso curto. */
+    public void responderToque(String toqueId, String aviso) {
+        chamar("/answerCallbackQuery", Map.<String, Object>of("callback_query_id", toqueId, "text", aviso));
+    }
+
+    /** Tira os botões inline de uma mensagem do bot. */
+    public void removerBotoes(long chatId, long mensagemId) {
+        Map<String, Object> semBotoes = Map.<String, Object>of("inline_keyboard", List.of());
+        chamar("/editMessageReplyMarkup",
+                Map.<String, Object>of("chat_id", chatId, "message_id", mensagemId, "reply_markup", semBotoes));
+    }
+
     private void enviar(Map<String, Object> corpo) {
+        chamar("/sendMessage", corpo);
+    }
+
+    private void chamar(String metodo, Map<String, Object> corpo) {
         http.post()
-                .uri("/sendMessage")
+                .uri(metodo)
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(corpo)
                 .retrieve()
