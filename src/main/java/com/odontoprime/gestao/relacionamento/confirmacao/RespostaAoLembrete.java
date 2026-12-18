@@ -46,14 +46,22 @@ public class RespostaAoLembrete {
         if (!consultaContinuaNoMesmoHorario(lembrete)) {
             return Desfecho.CONSULTA_MUDOU;
         }
-
+        OffsetDateTime agora = OffsetDateTime.now(relogio);
         int gravadas = jdbc.update("""
                 insert into confirmacoes (consulta_id, data_hora_consulta, resposta, notificacao_id, respondida_em)
                 values (?, ?, ?, ?, ?)
                 on conflict (consulta_id, data_hora_consulta) do nothing
-                """, lembrete.consultaId(), lembrete.dataHora(), resposta.name(), notificacaoId,
-                OffsetDateTime.now(relogio));
-        return gravadas == 1 ? Desfecho.REGISTRADA : Desfecho.JA_RESPONDIDA;
+                """, lembrete.consultaId(), lembrete.dataHora(), resposta.name(), notificacaoId, agora);
+        if (gravadas == 0) {
+            return Desfecho.JA_RESPONDIDA;
+        }
+
+        // O Modulith grava o evento no registro (event_publication) nesta mesma transação
+        // e só o manda pro RabbitMQ depois do commit: é a outbox do framework.
+        eventos.publishEvent(evento(resposta, lembrete, agora));
+        return Desfecho.REGISTRADA;
+
+
     }
 
     /**
@@ -74,6 +82,16 @@ public class RespostaAoLembrete {
                 && horarioAtual.get(0) != null
                 && OffsetDateTime.parse(horarioAtual.get(0)).isEqual(lembrete.dataHora());
     }
+
+    private static Object evento(RespostaDoPaciente resposta, LembreteEnviado lembrete, OffsetDateTime agora) {
+        UUID eventoId = UUID.randomUUID();
+        return switch (resposta) {
+            case CONFIRMADA -> new PresencaConfirmada(eventoId, lembrete.consultaId(), lembrete.dataHora(), agora);
+            case REMARCACAO -> new RemarcacaoSolicitada(eventoId, lembrete.consultaId(), lembrete.dataHora(), agora);
+            case CANCELAMENTO -> new CancelamentoSolicitado(eventoId, lembrete.consultaId(), lembrete.dataHora(), agora);
+        };
+    }
+
 
     private record LembreteEnviado(UUID consultaId, OffsetDateTime dataHora) {
     }
