@@ -18,6 +18,7 @@ public class VinculoDoTelegram {
     static final String SO_O_PROPRIO_CONTATO = "Por segurança, compartilhe o seu próprio contato, pelo botão abaixo.";
     static final String SO_TELEFONE_DO_BRASIL = "Por enquanto, os avisos funcionam só com telefones do Brasil.";
     static final String VINCULADO = "Pronto! A partir de agora, os avisos das suas consultas chegam por aqui.";
+    static final String JA_VINCULADO = "Seus avisos já estão ativos nesta conversa. É só aguardar os lembretes das suas consultas.";
 
     private final JdbcTemplate jdbc;
     private final ClienteTelegram telegram;
@@ -38,9 +39,15 @@ public class VinculoDoTelegram {
             return; // num grupo, o chat_id é do grupo: os avisos do paciente iriam pra todo mundo
         }
         long chatId = mensagem.chat().id();
+        Optional<String> jaVinculado = telefoneVinculadoA(chatId);
 
         if (mensagem.contact() == null) {
-            telegram.pedirTelefone(chatId, BOAS_VINDAS);
+            // Quem já vinculou não recebe o botão de novo: era ele que deixava repetir o "Pronto!".
+            if (jaVinculado.isPresent()) {
+                telegram.enviarTirandoTeclado(chatId, JA_VINCULADO);
+            } else {
+                telegram.pedirTelefone(chatId, BOAS_VINDAS);
+            }
             return;
         }
         if (!mensagem.contact().ehDe(mensagem.from().id())) {
@@ -54,6 +61,12 @@ public class VinculoDoTelegram {
             return;
         }
 
+        if (jaVinculado.equals(telefone)) {
+            // O mesmo contato de novo: não grava outra vez nem repete o "Pronto!".
+            telegram.enviarTirandoTeclado(chatId, JA_VINCULADO);
+            return;
+        }
+
         // Upsert: o mesmo telefone numa conversa nova passa a valer pela nova.
         jdbc.update("""
                 insert into contatos_telegram (telefone, chat_id, vinculado_em)
@@ -62,6 +75,11 @@ public class VinculoDoTelegram {
                     set chat_id = excluded.chat_id, vinculado_em = excluded.vinculado_em
                 """, telefone.get(), chatId, OffsetDateTime.now(relogio));
 
-        telegram.enviarMensagem(chatId, VINCULADO);
+        telegram.enviarTirandoTeclado(chatId, VINCULADO);
+    }
+
+    private Optional<String> telefoneVinculadoA(long chatId) {
+        return jdbc.query("select telefone from contatos_telegram where chat_id = ? order by vinculado_em desc limit 1",
+                (rs, linha) -> rs.getString(1), chatId).stream().findFirst();
     }
 }

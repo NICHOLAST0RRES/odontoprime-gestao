@@ -27,7 +27,8 @@ public abstract class TesteDeIntegracao {
     protected RelogioDeTeste relogio;
 
     @BeforeEach
-    void limparBanco() {
+    void comecarDoZero() {
+        relogio.voltarAoInicio();
         jdbc.execute("truncate table event_publication, confirmacoes, contatos_telegram, lembretes, notificacoes, mensagens_processadas, ultimo_evento_por_consulta");
     }
 

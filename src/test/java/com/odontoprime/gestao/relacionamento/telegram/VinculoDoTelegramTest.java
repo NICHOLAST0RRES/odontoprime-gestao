@@ -9,7 +9,14 @@ import com.odontoprime.gestao.relacionamento.telegram.ApiDoTelegram.Usuario;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
@@ -28,7 +35,30 @@ class VinculoDoTelegramTest extends TesteDeIntegracao {
         vinculo.tratar(contato(42, 99, 99L, "+55 71 99999-8888"));
 
         assertThat(chatDo("5571999998888")).isEqualTo(42L);
-        verify(telegram).enviarMensagem(42, VinculoDoTelegram.VINCULADO);
+        verify(telegram).enviarTirandoTeclado(42, VinculoDoTelegram.VINCULADO);
+    }
+
+    @Test
+    void mesmoContatoDeNovoNaoGravaOutraVezNemRepeteOPronto() {
+        vinculo.tratar(contato(42, 99, 99L, "5571999998888"));
+        OffsetDateTime primeiroVinculo = vinculadoEm("5571999998888");
+        relogio.ajustar(relogio.instant().plusSeconds(60).atOffset(ZoneOffset.UTC));
+
+        vinculo.tratar(contato(42, 99, 99L, "5571999998888"));
+
+        verify(telegram, times(1)).enviarTirandoTeclado(42, VinculoDoTelegram.VINCULADO);
+        verify(telegram).enviarTirandoTeclado(42, VinculoDoTelegram.JA_VINCULADO);
+        assertThat(vinculadoEm("5571999998888")).isEqualTo(primeiroVinculo);
+    }
+
+    @Test
+    void textoDeQuemJaVinculouNaoMostraOBotaoDeNovo() {
+        vinculo.tratar(contato(42, 99, 99L, "5571999998888"));
+
+        vinculo.tratar(new Update(2, new Mensagem(new Chat(42, "private"), new Usuario(99), "oi", null)));
+
+        verify(telegram).enviarTirandoTeclado(42, VinculoDoTelegram.JA_VINCULADO);
+        verify(telegram, never()).pedirTelefone(anyLong(), anyString());
     }
 
     @Test
@@ -85,6 +115,11 @@ class VinculoDoTelegramTest extends TesteDeIntegracao {
     private static Update contato(long chat, long remetente, Long donoDoContato, String telefone) {
         return new Update(1, new Mensagem(new Chat(chat, "private"), new Usuario(remetente), null,
                 new Contato(telefone, donoDoContato)));
+    }
+
+    private OffsetDateTime vinculadoEm(String telefone) {
+        return jdbc.queryForObject("select vinculado_em from contatos_telegram where telefone = ?",
+                OffsetDateTime.class, telefone);
     }
 
     private Long chatDo(String telefone) {

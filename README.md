@@ -15,7 +15,7 @@ O Gestão é um **monólito modular** com o [Spring Modulith](https://spring.io/
 | Módulo | Situação | Responsabilidade |
 |---|---|---|
 | `mensageria` | pronto | O que é comum na conversa com o RabbitMQ: o exchange `clinica.eventos` e o conversor JSON |
-| `relacionamento` | em construção (Fase 4) | Recebe os eventos de consulta do Atendimento, calcula e dispara os lembretes e entrega as notificações pelo Telegram. Vai ganhar a confirmação de presença e o agente de IA |
+| `relacionamento` | em construção (Fase 4) | Recebe os eventos de consulta do Atendimento, calcula e dispara os lembretes, entrega as notificações pelo Telegram e devolve ao Atendimento a resposta do paciente (confirmo, preciso remarcar, não vou). Vai ganhar o agente de IA |
 | `financeiro` | Fase 5 | Orçamentos, cobranças e pagamentos |
 
 ```
@@ -28,8 +28,9 @@ src/main/java/com/odontoprime/gestao/
     ├── entrada/                    # filas, bindings e listener do RabbitMQ
     ├── processamento/              # Inbox: idempotência, ordem e registro da notificação
     ├── lembretes/                  # política de lembretes, agenda e disparo
-    ├── telegram/                   # cliente da Bot API, polling e vinculação do paciente
-    └── envio/                      # textos e envio das notificações pendentes
+    ├── telegram/                   # cliente da Bot API, polling, vinculação e botões do lembrete
+    ├── envio/                      # textos e envio das notificações pendentes
+    └── confirmacao/                # resposta do paciente ao lembrete e eventos publicados pro Atendimento
 ```
 
 No Spring Modulith, o pacote raiz de cada módulo é a sua API pública, e os subpacotes são internos. O `ModularidadeTest` falha se um módulo usar a classe interna de outro, se depender de um módulo que não declarou ou se dois módulos formarem um ciclo.
@@ -47,6 +48,29 @@ Publicados pelo Atendimento no exchange topic `clinica.eventos`, em JSON camelCa
 Os eventos levam nome e telefone do paciente. É duplicação deliberada: o Gestão funciona sem acessar o banco do Atendimento.
 
 O lembrete não chega por evento. Ele é calculado aqui, a partir da marcação (veja [Lembretes](#lembretes)).
+
+## Eventos publicados
+
+Quando o paciente responde ao lembrete, o Gestão avisa o Atendimento no mesmo exchange `clinica.eventos`. Quem consome é o Atendimento, na fila `clinica.atendimento.respostas-do-paciente`.
+
+| Routing key | Record | Disparado por | O que o Atendimento faz |
+|---|---|---|---|
+| `presenca.confirmada` | `PresencaConfirmada` | Toque em **Confirmo** | Mostra o selo "Confirmada" na agenda |
+| `remarcacao.solicitada` | `RemarcacaoSolicitada` | Toque em **Preciso remarcar** | Mostra o selo "Pede remarcação" |
+| `cancelamento.solicitado` | `CancelamentoSolicitado` | **Não vou comparecer** e depois **Sim, cancelar** | Cancela a consulta, e o `ConsultaCancelada` volta pra cá |
+
+Os três têm os mesmos campos: `eventoId`, `consultaId`, `dataHora` (o horário que o lembrete mostrou) e `ocorridoEm`.
+
+### O registro do Modulith como outbox
+
+O problema é o mesmo que a outbox do Atendimento resolve: gravar a resposta e publicar o evento são duas operações, e uma queda entre elas perderia o evento. Aqui a solução vem do framework:
+
+1. A `RespostaAoLembrete` publica o evento com o `ApplicationEventPublisher`, dentro da transação que grava a resposta.
+2. O **Event Publication Registry** do Spring Modulith (`spring-modulith-starter-jdbc`) grava o evento na tabela `event_publication` **na mesma transação**.
+3. Depois do commit, o `@Externalized("clinica.eventos::presenca.confirmada")` do record faz o `spring-modulith-events-amqp` publicar no RabbitMQ, sem código de envio. Entregue, o registro ganha `completion_date`.
+4. O que ficou sem entregar (RabbitMQ fora do ar, por exemplo) é reenviado pelo `ReenvioDeEventos` a cada minuto e também na subida (`republish-outstanding-events-on-restart`).
+
+O reenvio pode entregar o mesmo evento duas vezes, e o Modulith não manda um id fixo no cabeçalho. Por isso o `eventoId` vai **dentro** do evento: o registro guarda o evento já serializado, então o reenvio sai com o mesmo id, e o Inbox do Atendimento descarta a repetição.
 
 ## Mensageria
 
@@ -82,13 +106,14 @@ Uma falha no listener gera até 5 tentativas, com espera de 2s que dobra a cada 
 
 Cada marcação ou remarcação agenda um lembrete na tabela `lembretes`, e o cancelamento o desfaz. A regra fica na `PoliticaDeLembretes`, no fuso da clínica (`gestao.clinica.fuso-horario`):
 
-| Quando a consulta foi marcada | Lembrete |
-|---|---|
-| Antes das 18h da véspera | `VESPERA`: na véspera, às 18h |
-| Depois das 18h da véspera, com mais de 2h de antecedência | `RESERVA`: 2h antes da consulta |
-| Com menos de 2h de antecedência | Nenhum |
+| Quando a consulta foi marcada | `VESPERA` (véspera às 18h) | `DUAS_HORAS` (2h antes) |
+|---|---|---|
+| Antes das 18h da véspera | sim | sim |
+| Depois das 18h da véspera | não | sim |
+| Com menos de 2h de antecedência | não | não |
 
-- **Um lembrete agendado por consulta.** Um índice único parcial (`where status = 'AGENDADO'`) garante isso no banco: remarcar troca o lembrete, não soma outro.
+- **Nunca de madrugada.** O lembrete de 2h antes nunca sai antes das 7h: pra uma consulta às 8h, ele sai às 7h. Se o adiamento deixar menos de 1h de antecedência (consulta às 7h30), fica só o da véspera.
+- **Um lembrete agendado por consulta e por tipo.** Um índice único parcial (`where status = 'AGENDADO'`) garante isso no banco: remarcar troca os lembretes, não soma outros.
 - **O disparo é um comando SQL só.** A cada minuto, o `DisparoDeLembretes` escolhe os vencidos com `for update skip locked`, marca como `ENVIADO` e cria a notificação, numa CTE. Duas instâncias do Gestão não disparam o mesmo lembrete.
 - **O relógio é injetado** (`Clock`). Os testes controlam o "agora" e viajam no tempo sem esperar.
 
@@ -120,11 +145,24 @@ O `EnvioDeNotificacoes` lê as notificações pendentes a cada 10 segundos e dá
 | `ENVIADA` | O Telegram aceitou a mensagem |
 | `SEM_CANAL` | O paciente não tem Telegram vinculado |
 | `EXPIRADA` | A consulta já passou |
+| `DISPENSADA` | Lembrete de 2h de quem já pediu pra remarcar ou cancelar |
 | `FALHOU` | O Telegram recusou de vez, ou falhou 5 vezes |
 
 Falha de rede, 5xx e 429 (limite de envio) são temporários: somam uma tentativa e esperam a próxima rodada. Os outros 4xx, como bot bloqueado (403) ou conversa inexistente (400), vão direto pra `FALHOU`, porque repetir não adianta.
 
-O polling e os dois jobs têm uma thread cada (`spring.task.scheduling.pool.size=3`). O polling segura a requisição por até 25s, e com a thread única padrão do Spring travaria o disparo dos lembretes.
+O polling e os três jobs (disparo, envio e reenvio de eventos) têm uma thread cada (`spring.task.scheduling.pool.size=4`). O polling segura a requisição por até 25s, e com a thread única padrão do Spring travaria o disparo dos lembretes.
+
+## Confirmação de presença
+
+O lembrete sem resposta sai com três botões colados na mensagem (*inline keyboard*), um por linha: **Confirmo**, **Preciso remarcar** e **Não vou comparecer**. O toque chega pelo mesmo polling, como `callback_query`.
+
+- **Cancelar pede dois toques.** "Não vou comparecer" não grava nada: só troca os botões por **Sim, cancelar** e **Voltar**. Um toque errado não cancela consulta.
+- **O botão não prova quem tocou.** Um cliente modificado do Telegram manda qualquer `callback_data`. O botão leva o id da notificação (um UUID impossível de adivinhar), e a resposta só vale se vier da mesma conversa pra onde a notificação foi enviada (`notificacoes.chat_id`).
+- **A resposta só vale se a consulta não mudou.** O último evento aplicado pelo Inbox diz se ela foi cancelada ou remarcada depois do lembrete. Nesse caso, o botão responde "Esta consulta mudou".
+- **Vale a primeira resposta por horário.** A tabela `confirmacoes` tem a chave consulta + horário: um segundo toque não muda nada, e remarcar pede uma confirmação nova.
+- **O lembrete de 2h depende da resposta.** Quem confirmou recebe "Até daqui a pouco", sem botões. Quem pediu pra remarcar ou cancelou não recebe (`DISPENSADA`). Quem não respondeu recebe com os botões de novo.
+
+O pacote `confirmacao` não conhece o Telegram: recebe o id da notificação, a conversa e a resposta, e devolve um desfecho. As chamadas ao Telegram ficam no pacote `telegram`, fora da transação.
 
 ## Rodar
 
@@ -153,13 +191,17 @@ O banco padrão é `gestao`, criado pelo compose do OdontoPrime (quem subiu o co
 | `RegistroDeEventosTest` | Idempotência, ordem dos eventos e rollback completo em caso de falha |
 | `ContratoDosEventosTest` | Que o Gestão lê os eventos exatamente como o Atendimento publica |
 | `VerificaInboxEgeraLembreteTest` | Que marcar, remarcar e cancelar agendam, trocam e desfazem o lembrete |
-| `PoliticaDeLembretesTest` | A regra da véspera às 18h, do lembrete reserva e do corte de 2h |
+| `PoliticaDeLembretesTest` | A véspera às 18h, o lembrete de 2h pra todos, o mínimo das 7h e o corte de 1h |
 | `DisparoDeLembretesTest` | Que só os lembretes vencidos viram notificação, uma vez só |
 | `TelefonesTest` | Que o telefone da clínica e o do Telegram chegam ao mesmo formato |
 | `ClienteTelegramTest` | O contrato com a Bot API, contra um servidor HTTP falso |
 | `VinculoDoTelegramTest` | Quem pode vincular qual telefone: só o próprio contato, só em conversa privada |
 | `TextosDasNotificacoesTest` | O texto de cada notificação, no fuso da clínica |
-| `EnvioDeNotificacoesTest` | O status final de cada notificação e o caminho completo do lembrete até o Telegram |
+| `EnvioDeNotificacoesTest` | O status final de cada notificação, os botões no lembrete e o caminho completo do lembrete até o Telegram |
+| `BotoesDoLembreteTest` | O formato do `callback_data`: o que o envio monta o toque lê, cabe em 64 bytes, e o "Não vou" só pergunta |
+| `ToqueNoLembreteTest` | O que o paciente vê em cada desfecho e quando os botões somem |
+| `RespostaAoLembreteTest` | Quando uma resposta vale: dono da conversa, consulta que mudou, toque repetido, horário novo |
+| `PublicacaoDasRespostasTest` | Que cada resposta sai no RabbitMQ com a routing key e o JSON certos, uma vez só, e que o registro do Modulith fecha o ciclo |
 
 Os testes de integração sobem PostgreSQL e RabbitMQ reais com Testcontainers, então precisam do Docker. Nenhum teste fala com o Telegram de verdade: o `ClienteTelegram` é simulado, e o canal fica desligado.
 
