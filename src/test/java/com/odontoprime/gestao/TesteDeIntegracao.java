@@ -25,7 +25,7 @@ public abstract class TesteDeIntegracao {
 
     @BeforeEach
     void limparBanco() {
-        jdbc.execute("truncate table contatos_telegram, lembretes, notificacoes, mensagens_processadas, ultimo_evento_por_consulta");
+        jdbc.execute("truncate table confirmacoes, contatos_telegram, lembretes, notificacoes, mensagens_processadas, ultimo_evento_por_consulta");
     }
 
     protected int contar(String tabela) {

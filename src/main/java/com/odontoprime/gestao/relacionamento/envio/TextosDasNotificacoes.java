@@ -2,6 +2,7 @@ package com.odontoprime.gestao.relacionamento.envio;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
+import com.odontoprime.gestao.relacionamento.confirmacao.RespostaDoPaciente;
 
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
@@ -33,9 +34,7 @@ public class TextosDasNotificacoes {
                     .formatted(nome, comQuem, quando(n.dataHoraAnterior()), quando(n.dataHora()));
             case "ConsultaCancelada" -> "Olá, %s. Sua consulta de %s foi cancelada. Para marcar outro horário, fale com a clínica."
                     .formatted(nome, quando(n.dataHora()));
-            case "LembreteDeConsulta" -> "RESERVA".equals(n.lembrete())
-                    ? "Lembrete: %s, sua consulta%s é hoje, às %s.".formatted(nome, comQuem, hora(n.dataHora()))
-                    : "Lembrete: %s, sua consulta%s é amanhã, %s.".formatted(nome, comQuem, quando(n.dataHora()));
+            case "LembreteDeConsulta" -> lembrete(n, nome, comQuem);
             default -> throw new IllegalArgumentException("Tipo de notificação sem texto: " + n.tipo());
         };
     }
@@ -54,4 +53,17 @@ public class TextosDasNotificacoes {
         }
         return nomeCompleto.strip().split("\\s+")[0];
     }
+
+    private String lembrete(NotificacaoPendente n, String nome, String comQuem) {
+        if (n.ehLembreteDeDuasHoras() && n.resposta() == RespostaDoPaciente.CONFIRMADA) {
+            return "Até daqui a pouco, %s! Sua consulta%s é hoje, às %s."
+                    .formatted(nome, comQuem, hora(n.dataHora()));
+        }
+
+        String texto = n.ehLembreteDeDuasHoras()
+                ? "Lembrete: %s, sua consulta%s é hoje, às %s.".formatted(nome, comQuem, hora(n.dataHora()))
+                : "Lembrete: %s, sua consulta%s é amanhã, %s.".formatted(nome, comQuem, quando(n.dataHora()));
+        return n.pedeResposta() ? texto + " Você confirma a presença?" : texto;
+    }
+
 }

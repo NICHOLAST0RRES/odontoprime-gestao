@@ -6,6 +6,7 @@ import com.odontoprime.gestao.relacionamento.lembretes.DadosDaConsulta;
 import com.odontoprime.gestao.relacionamento.lembretes.DisparoDeLembretes;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import com.odontoprime.gestao.relacionamento.telegram.BotoesDoLembrete;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.ResourceAccessException;
@@ -14,11 +15,13 @@ import java.time.OffsetDateTime;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
@@ -33,6 +36,7 @@ class EnvioDeNotificacoesTest extends TesteDeIntegracao {
     // O relógio de teste começa na segunda, 12/10/2026, às 10h em Salvador.
     private static final String QUINTA_9H = "2026-10-15T09:00:00-03:00";
     private static final String DOMINGO_9H = "2026-10-11T09:00:00-03:00";
+    private static final UUID CONSULTA = UUID.fromString("0199f000-0000-7000-8000-0000000000dd");
 
     @Autowired
     private EnvioDeNotificacoes envio;
@@ -135,7 +139,57 @@ class EnvioDeNotificacoesTest extends TesteDeIntegracao {
 
         assertThat(envio.enviarPendentes()).isEqualTo(1);
 
-        verify(telegram).enviarMensagem(eq(42L), contains("é amanhã, quinta-feira, 15/10, às 09:00"));
+        verify(telegram).enviarComBotoes(eq(42L), contains("é amanhã, quinta-feira, 15/10, às 09:00"), anyList());
+    }
+
+    @Test
+    void lembreteSemRespostaSaiComOsBotoesDaPropriaNotificacao() {
+        vincular();
+        UUID id = notificacao("LembreteDeConsulta", lembrete("VESPERA", QUINTA_9H), 0);
+
+        envio.enviarPendentes();
+
+        verify(telegram).enviarComBotoes(eq(42L), contains("Você confirma a presença?"), eq(BotoesDoLembrete.para(id)));
+        assertThat(status(id)).isEqualTo("ENVIADA");
+        // Guardado pra conferir, no toque, que o botão veio da mesma conversa.
+        assertThat(jdbc.queryForObject("select chat_id from notificacoes where id = ?", Long.class, id)).isEqualTo(42L);
+    }
+
+    @Test
+    void duasHorasDeQuemConfirmouSaiSemBotoes() {
+        vincular();
+        UUID id = notificacao("LembreteDeConsulta", lembrete("DUAS_HORAS", QUINTA_9H), 0);
+        responder(id, "CONFIRMADA");
+
+        envio.enviarPendentes();
+
+        verify(telegram).enviarMensagem(eq(42L), contains("Até daqui a pouco"));
+        verify(telegram, never()).enviarComBotoes(anyLong(), anyString(), anyList());
+        assertThat(status(id)).isEqualTo("ENVIADA");
+    }
+
+    @Test
+    void duasHorasDeQuemCancelouEDispensado() {
+        vincular();
+        UUID id = notificacao("LembreteDeConsulta", lembrete("DUAS_HORAS", QUINTA_9H), 0);
+        responder(id, "CANCELAMENTO");
+
+        assertThat(envio.enviarPendentes()).isZero();
+
+        assertThat(status(id)).isEqualTo("DISPENSADA");
+        verifyNoInteractions(telegram);
+    }
+
+    @Test
+    void duasHorasDeQuemPediuRemarcacaoEDispensado() {
+        vincular();
+        UUID id = notificacao("LembreteDeConsulta", lembrete("DUAS_HORAS", QUINTA_9H), 0);
+        responder(id, "REMARCACAO");
+
+        assertThat(envio.enviarPendentes()).isZero();
+
+        assertThat(status(id)).isEqualTo("DISPENSADA");
+        verifyNoInteractions(telegram);
     }
 
     private void vincular() {
@@ -143,12 +197,31 @@ class EnvioDeNotificacoesTest extends TesteDeIntegracao {
     }
 
     private UUID notificacao(String evento, int tentativas) {
+        return notificacao("ConsultaAgendada", evento, tentativas);
+    }
+
+    private UUID notificacao(String tipo, String evento, int tentativas) {
         UUID id = UUID.randomUUID();
         jdbc.update("""
                 insert into notificacoes (id, message_id, consulta_id, tipo, evento, status, criada_em, tentativas)
-                values (?, null, ?, 'ConsultaAgendada', ?::jsonb, 'PENDENTE', now(), ?)
-                """, id, UUID.randomUUID(), evento, tentativas);
+                values (?, null, ?, ?, ?::jsonb, 'PENDENTE', now(), ?)
+                """, id, CONSULTA, tipo, evento, tentativas);
         return id;
+    }
+
+    /** A resposta do paciente a um lembrete anterior, pro mesmo horário da consulta. */
+    private void responder(UUID notificacaoId, String resposta) {
+        jdbc.update("""
+                insert into confirmacoes (consulta_id, data_hora_consulta, resposta, notificacao_id, respondida_em)
+                values (?, ?::timestamptz, ?, ?, now())
+                """, CONSULTA, QUINTA_9H, resposta, notificacaoId);
+    }
+
+    private static String lembrete(String tipo, String dataHora) {
+        return """
+                {"lembrete": "%s", "pacienteNome": "Maria Souza", "pacienteTelefone": "71999998888",
+                 "profissionalNome": "Dra. Ana", "dataHora": "%s"}
+                """.formatted(tipo, dataHora);
     }
 
     private static String agendada(String telefone, String dataHora) {

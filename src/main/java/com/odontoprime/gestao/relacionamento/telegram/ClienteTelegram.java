@@ -17,6 +17,9 @@ public class ClienteTelegram {
             new ParameterizedTypeReference<>() {
             };
 
+
+    public record Botao(String texto, String dado) { }
+
     private final RestClient http;
     private final Duration esperaDoPolling;
 
@@ -48,9 +51,43 @@ public class ClienteTelegram {
         enviar(Map.<String, Object>of("chat_id", chatId, "text", texto, "reply_markup", teclado));
     }
 
+    /** Manda o texto com botões inline, todos numa linha, colados na mensagem. */
+    /** Manda o texto com botões inline colados na mensagem, um botão por linha. */
+    public void enviarComBotoes(long chatId, String texto, List<Botao> botoes) {
+        enviar(Map.<String, Object>of("chat_id", chatId, "text", texto, "reply_markup", tecladoInline(botoes)));
+    }
+
+    /** Responde ao toque: para o "carregando" do botão e mostra um aviso curto. */
+    public void responderToque(String toqueId, String aviso) {
+        chamar("/answerCallbackQuery", Map.<String, Object>of("callback_query_id", toqueId, "text", aviso));
+    }
+
+    /** Tira os botões inline de uma mensagem do bot. */
+    public void removerBotoes(long chatId, long mensagemId) {
+        trocarBotoes(chatId, mensagemId, List.of());
+    }
+
+    public void trocarBotoes(long chatId, long mensagemId, List<Botao> botoes) {
+        chamar("/editMessageReplyMarkup", Map.<String, Object>of(
+                "chat_id", chatId, "message_id", mensagemId, "reply_markup", tecladoInline(botoes)));
+    }
+
+
+    private static Map<String, Object> tecladoInline(List<Botao> botoes) {
+        List<List<Map<String, Object>>> linhas = botoes.stream()
+                .map(botao -> List.of(Map.<String, Object>of("text", botao.texto(), "callback_data", botao.dado())))
+                .toList();
+        return Map.<String, Object>of("inline_keyboard", linhas);
+    }
+
+
     private void enviar(Map<String, Object> corpo) {
+        chamar("/sendMessage", corpo);
+    }
+
+    private void chamar(String metodo, Map<String, Object> corpo) {
         http.post()
-                .uri("/sendMessage")
+                .uri(metodo)
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(corpo)
                 .retrieve()

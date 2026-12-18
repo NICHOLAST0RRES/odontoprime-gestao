@@ -26,14 +26,16 @@ public class AgendaDeLembretes {
     public void agendar(DadosDaConsulta consulta) {
         cancelar(consulta.consultaId());
 
-        politica.calcular(consulta.dataHora(), relogio.instant()).ifPresent(lembrete -> jdbc.update("""
-                insert into lembretes (id, consulta_id, tipo, enviar_em, status, paciente_nome,
-                                       paciente_telefone, profissional_nome, data_hora_consulta, criado_em)
-                values (?, ?, ?, ?, 'AGENDADO', ?, ?, ?, ?, ?)
-                """,
-                UUID.randomUUID(), consulta.consultaId(), lembrete.tipo().name(), lembrete.enviarEm(),
-                consulta.pacienteNome(), consulta.pacienteTelefone(), consulta.profissionalNome(),
-                consulta.dataHora(), OffsetDateTime.now(relogio)));
+        for (LembreteCalculado lembrete : politica.calcular(consulta.dataHora(), relogio.instant())) {
+            jdbc.update("""
+                    insert into lembretes (id, consulta_id, tipo, enviar_em, status, paciente_nome,
+                                           paciente_telefone, profissional_nome, data_hora_consulta, criado_em)
+                    values (?, ?, ?, ?, 'AGENDADO', ?, ?, ?, ?, ?)
+                    """,
+                    UUID.randomUUID(), consulta.consultaId(), lembrete.tipo().name(), lembrete.enviarEm(),
+                    consulta.pacienteNome(), consulta.pacienteTelefone(), consulta.profissionalNome(),
+                    consulta.dataHora(), OffsetDateTime.now(relogio));
+        }
     }
 
     @Transactional

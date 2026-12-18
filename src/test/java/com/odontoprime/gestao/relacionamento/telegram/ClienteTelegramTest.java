@@ -81,6 +81,91 @@ class ClienteTelegramTest {
     }
 
     @Test
+    void leOToqueNumBotaoDoGetUpdates() {
+        servidor.expect(requestTo(API + "/getUpdates?offset=8&timeout=25"))
+                .andRespond(withSuccess("""
+                        {"ok": true, "result": [{
+                            "update_id": 8,
+                            "callback_query": {
+                                "id": "toque-1",
+                                "from": {"id": 99, "is_bot": false, "first_name": "Ana"},
+                                "message": {"message_id": 555, "date": 1700000000,
+                                            "chat": {"id": 42, "type": "private"}, "text": "Lembrete..."},
+                                "data": "confirmar:0199f000-0000-7000-8000-0000000000aa"
+                            }
+                        }]}
+                        """, MediaType.APPLICATION_JSON));
+
+        Update update = cliente.buscarAtualizacoes(8).get(0);
+
+        assertThat(update.message()).isNull();
+        assertThat(update.toque().id()).isEqualTo("toque-1");
+        assertThat(update.toque().message().id()).isEqualTo(555);
+        assertThat(update.toque().message().chat().id()).isEqualTo(42);
+        assertThat(update.toque().data()).isEqualTo("confirmar:0199f000-0000-7000-8000-0000000000aa");
+    }
+
+    @Test
+    void enviarComBotoesMandaOTecladoInline() {
+        servidor.expect(requestTo(API + "/sendMessage"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(jsonPath("$.chat_id").value(42))
+                .andExpect(jsonPath("$.reply_markup.inline_keyboard[0][0].text").value("Confirmo"))
+                .andExpect(jsonPath("$.reply_markup.inline_keyboard[0][0].callback_data").value("confirmar:x"))
+                .andExpect(jsonPath("$.reply_markup.inline_keyboard[1][0].callback_data").value("remarcar:x"))
+                .andRespond(withSuccess("{\"ok\": true, \"result\": {}}", MediaType.APPLICATION_JSON));
+
+        cliente.enviarComBotoes(42, "Você confirma?", List.of(
+                new ClienteTelegram.Botao("Confirmo", "confirmar:x"),
+                new ClienteTelegram.Botao("Preciso remarcar", "remarcar:x")));
+
+        servidor.verify();
+    }
+
+    @Test
+    void responderToqueUsaOIdDoToque() {
+        servidor.expect(requestTo(API + "/answerCallbackQuery"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(jsonPath("$.callback_query_id").value("toque-1"))
+                .andExpect(jsonPath("$.text").value("Presença confirmada!"))
+                .andRespond(withSuccess("{\"ok\": true, \"result\": true}", MediaType.APPLICATION_JSON));
+
+        cliente.responderToque("toque-1", "Presença confirmada!");
+
+        servidor.verify();
+    }
+
+    @Test
+    void trocarBotoesColocaOsNovosNaMensagem() {
+        servidor.expect(requestTo(API + "/editMessageReplyMarkup"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(jsonPath("$.message_id").value(555))
+                .andExpect(jsonPath("$.reply_markup.inline_keyboard[0][0].text").value("Sim, cancelar"))
+                .andExpect(jsonPath("$.reply_markup.inline_keyboard[1][0].text").value("Voltar"))
+                .andRespond(withSuccess("{\"ok\": true, \"result\": {}}", MediaType.APPLICATION_JSON));
+
+        cliente.trocarBotoes(42, 555, List.of(
+                new ClienteTelegram.Botao("Sim, cancelar", "cancelar:x"),
+                new ClienteTelegram.Botao("Voltar", "voltar:x")));
+
+        servidor.verify();
+    }
+
+    @Test
+    void removerBotoesEditaOTecladoDaMensagem() {
+        servidor.expect(requestTo(API + "/editMessageReplyMarkup"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(jsonPath("$.chat_id").value(42))
+                .andExpect(jsonPath("$.message_id").value(555))
+                .andExpect(jsonPath("$.reply_markup.inline_keyboard").isEmpty())
+                .andRespond(withSuccess("{\"ok\": true, \"result\": {}}", MediaType.APPLICATION_JSON));
+
+        cliente.removerBotoes(42, 555);
+
+        servidor.verify();
+    }
+
+    @Test
     void erroDaApiViraExcecao() {
         servidor.expect(requestTo(API + "/sendMessage"))
                 .andRespond(withBadRequest().body("{\"ok\": false, \"description\": \"chat not found\"}"));
