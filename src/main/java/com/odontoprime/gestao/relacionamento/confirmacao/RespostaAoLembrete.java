@@ -1,5 +1,6 @@
 package com.odontoprime.gestao.relacionamento.confirmacao;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -18,10 +19,13 @@ public class RespostaAoLembrete {
 
     private final JdbcTemplate jdbc;
     private final Clock relogio;
+    private final ApplicationEventPublisher eventos;
 
-    public RespostaAoLembrete(JdbcTemplate jdbc, Clock relogio) {
+
+    public RespostaAoLembrete(JdbcTemplate jdbc, Clock relogio, ApplicationEventPublisher evento) {
         this.jdbc = jdbc;
         this.relogio = relogio;
+        this.eventos = evento;
     }
 
     @Transactional
