@@ -9,7 +9,10 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
-@SpringBootTest(properties = {"gestao.lembretes.atraso-inicial=PT24H", "gestao.telegram.token="})
+@SpringBootTest(properties = {
+        "gestao.lembretes.atraso-inicial=PT24H",
+        "gestao.telegram.token=",
+        "gestao.eventos.intervalo-do-reenvio=PT24H"})
 @Import(InfraDeTeste.class)
 public abstract class TesteDeIntegracao {
 
@@ -25,7 +28,7 @@ public abstract class TesteDeIntegracao {
 
     @BeforeEach
     void limparBanco() {
-        jdbc.execute("truncate table confirmacoes, contatos_telegram, lembretes, notificacoes, mensagens_processadas, ultimo_evento_por_consulta");
+        jdbc.execute("truncate table event_publication, confirmacoes, contatos_telegram, lembretes, notificacoes, mensagens_processadas, ultimo_evento_por_consulta");
     }
 
     protected int contar(String tabela) {
