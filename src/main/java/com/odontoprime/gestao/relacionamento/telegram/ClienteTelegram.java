@@ -41,6 +41,15 @@ public class ClienteTelegram {
         enviar(Map.<String, Object>of("chat_id", chatId, "text", texto));
     }
 
+    /**
+     * Manda o texto e tira o teclado de resposta da conversa. Sem isso, o botão de compartilhar
+     * o telefone continua a um toque de distância, no ícone de teclado do Telegram.
+     */
+    public void enviarTirandoTeclado(long chatId, String texto) {
+        Map<String, Object> semTeclado = Map.<String, Object>of("remove_keyboard", true);
+        enviar(Map.<String, Object>of("chat_id", chatId, "text", texto, "reply_markup", semTeclado));
+    }
+
     /** Manda o texto com o botão que compartilha o telefone de quem toca nele. */
     public void pedirTelefone(long chatId, String texto) {
         Map<String, Object> botao = Map.<String, Object>of("text", "Compartilhar meu telefone", "request_contact", true);

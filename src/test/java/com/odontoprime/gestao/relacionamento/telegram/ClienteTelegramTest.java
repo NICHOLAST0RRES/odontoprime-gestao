@@ -166,6 +166,19 @@ class ClienteTelegramTest {
     }
 
     @Test
+    void enviarTirandoTecladoRemoveOTecladoDeResposta() {
+        servidor.expect(requestTo(API + "/sendMessage"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(jsonPath("$.chat_id").value(42))
+                .andExpect(jsonPath("$.reply_markup.remove_keyboard").value(true))
+                .andRespond(withSuccess("{\"ok\": true, \"result\": {}}", MediaType.APPLICATION_JSON));
+
+        cliente.enviarTirandoTeclado(42, "Pronto!");
+
+        servidor.verify();
+    }
+
+    @Test
     void erroDaApiViraExcecao() {
         servidor.expect(requestTo(API + "/sendMessage"))
                 .andRespond(withBadRequest().body("{\"ok\": false, \"description\": \"chat not found\"}"));
