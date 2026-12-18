@@ -98,7 +98,7 @@ public class EnvioDeNotificacoes {
             return false;
         }
 
-        if (n.ehLembreteDeDuasHoras() && n.resposta() == RespostaDoPaciente.REMARCACAO) {
+        if (n.ehLembreteDeDuasHoras() && n.pacienteDisseQueNaoVem()) {
             mudarStatus(n.id(), "DISPENSADA"); // o paciente já disse que não vem nesse horário
             return false;
         }

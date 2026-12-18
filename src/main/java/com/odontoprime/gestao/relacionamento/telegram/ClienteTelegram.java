@@ -52,12 +52,9 @@ public class ClienteTelegram {
     }
 
     /** Manda o texto com botões inline, todos numa linha, colados na mensagem. */
+    /** Manda o texto com botões inline colados na mensagem, um botão por linha. */
     public void enviarComBotoes(long chatId, String texto, List<Botao> botoes) {
-        List<Map<String, Object>> linha = botoes.stream()
-                .map(botao -> Map.<String, Object>of("text", botao.texto(), "callback_data", botao.dado()))
-                .toList();
-        Map<String, Object> teclado = Map.<String, Object>of("inline_keyboard", List.of(linha));
-        enviar(Map.<String, Object>of("chat_id", chatId, "text", texto, "reply_markup", teclado));
+        enviar(Map.<String, Object>of("chat_id", chatId, "text", texto, "reply_markup", tecladoInline(botoes)));
     }
 
     /** Responde ao toque: para o "carregando" do botão e mostra um aviso curto. */
@@ -67,10 +64,22 @@ public class ClienteTelegram {
 
     /** Tira os botões inline de uma mensagem do bot. */
     public void removerBotoes(long chatId, long mensagemId) {
-        Map<String, Object> semBotoes = Map.<String, Object>of("inline_keyboard", List.of());
-        chamar("/editMessageReplyMarkup",
-                Map.<String, Object>of("chat_id", chatId, "message_id", mensagemId, "reply_markup", semBotoes));
+        trocarBotoes(chatId, mensagemId, List.of());
     }
+
+    public void trocarBotoes(long chatId, long mensagemId, List<Botao> botoes) {
+        chamar("/editMessageReplyMarkup", Map.<String, Object>of(
+                "chat_id", chatId, "message_id", mensagemId, "reply_markup", tecladoInline(botoes)));
+    }
+
+
+    private static Map<String, Object> tecladoInline(List<Botao> botoes) {
+        List<List<Map<String, Object>>> linhas = botoes.stream()
+                .map(botao -> List.of(Map.<String, Object>of("text", botao.texto(), "callback_data", botao.dado())))
+                .toList();
+        return Map.<String, Object>of("inline_keyboard", linhas);
+    }
+
 
     private void enviar(Map<String, Object> corpo) {
         chamar("/sendMessage", corpo);

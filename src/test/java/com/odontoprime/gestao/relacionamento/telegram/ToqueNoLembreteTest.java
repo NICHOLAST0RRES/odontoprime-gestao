@@ -84,6 +84,35 @@ class ToqueNoLembreteTest {
     }
 
     @Test
+    void naoVouComparecerSoTrocaOsBotoesPelaConfirmacao() {
+        toqueNoLembrete.tratar(toque("naovou:" + NOTIFICACAO));
+
+        verify(telegram).responderToque("toque-1", ToqueNoLembrete.AVISO_TEM_CERTEZA);
+        verify(telegram).trocarBotoes(42, 555, BotoesDoLembrete.confirmacaoDeCancelamento(NOTIFICACAO));
+        verifyNoInteractions(respostas);
+    }
+
+    @Test
+    void voltarDevolveOsBotoesDoLembreteSemGravarNada() {
+        toqueNoLembrete.tratar(toque("voltar:" + NOTIFICACAO));
+
+        verify(telegram).responderToque("toque-1", ToqueNoLembrete.AVISO_VOLTAR);
+        verify(telegram).trocarBotoes(42, 555, BotoesDoLembrete.para(NOTIFICACAO));
+        verifyNoInteractions(respostas);
+    }
+
+    @Test
+    void simCancelarRegistraOCancelamento() {
+        when(respostas.registrar(NOTIFICACAO, 42, RespostaDoPaciente.CANCELAMENTO)).thenReturn(Desfecho.REGISTRADA);
+
+        toqueNoLembrete.tratar(toque("cancelar:" + NOTIFICACAO));
+
+        verify(telegram).responderToque("toque-1", ToqueNoLembrete.AVISO_CANCELAMENTO);
+        verify(telegram).removerBotoes(42, 555);
+        verify(telegram).enviarMensagem(42, ToqueNoLembrete.MENSAGEM_CANCELAMENTO);
+    }
+
+    @Test
     void dadoAdulteradoNemConsultaOBanco() {
         toqueNoLembrete.tratar(toque("confirmar:qualquer-coisa"));
 

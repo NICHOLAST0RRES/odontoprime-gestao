@@ -1,6 +1,6 @@
 package com.odontoprime.gestao.relacionamento.telegram;
-import com.odontoprime.gestao.relacionamento.confirmacao.RespostaDoPaciente;
 
+import com.odontoprime.gestao.relacionamento.confirmacao.RespostaDoPaciente;
 import com.odontoprime.gestao.relacionamento.telegram.ClienteTelegram.Botao;
 
 import java.util.List;
@@ -9,16 +9,46 @@ import java.util.UUID;
 
 public class BotoesDoLembrete {
 
-    static final String CONFIRMAR = "confirmar:";
-    static final String REMARCAR = "remarcar:";
+    /** O que cada botão faz. Só CONFIRMAR, REMARCAR e CANCELAR viram resposta do paciente. */
+    public enum Acao {
+        CONFIRMAR("confirmar:", RespostaDoPaciente.CONFIRMADA),
+        REMARCAR("remarcar:", RespostaDoPaciente.REMARCACAO),
+        /** Primeiro toque no "Não vou comparecer": só pergunta se a pessoa tem certeza. */
+        PERGUNTAR_CANCELAMENTO("naovou:", null),
+        /** Segundo toque, o "Sim, cancelar": aí sim vira resposta. */
+        CANCELAR("cancelar:", RespostaDoPaciente.CANCELAMENTO),
+        /** Desistiu de cancelar: os botões originais voltam. */
+        VOLTAR("voltar:", null);
+
+        private final String prefixo;
+        private final RespostaDoPaciente resposta;
+
+        Acao(String prefixo, RespostaDoPaciente resposta) {
+            this.prefixo = prefixo;
+            this.resposta = resposta;
+        }
+
+        public Optional<RespostaDoPaciente> resposta() {
+            return Optional.ofNullable(resposta);
+        }
+    }
 
     private BotoesDoLembrete() {
     }
 
+    /** Os botões do lembrete, um por linha. */
     public static List<Botao> para(UUID notificacaoId) {
         return List.of(
-                new Botao("Confirmo", CONFIRMAR + notificacaoId),
-                new Botao("Preciso remarcar", REMARCAR + notificacaoId));
+                botao("Confirmo", Acao.CONFIRMAR, notificacaoId),
+                botao("Preciso remarcar", Acao.REMARCAR, notificacaoId),
+                botao("Não vou comparecer", Acao.PERGUNTAR_CANCELAMENTO, notificacaoId));
+    }
+
+    /** Os botões que trocam os do lembrete depois do "Não vou comparecer". */
+    public static List<Botao> confirmacaoDeCancelamento(UUID notificacaoId) {
+        return List.of(
+                botao("Sim, cancelar", Acao.CANCELAR, notificacaoId),
+                botao("Voltar", Acao.VOLTAR, notificacaoId));
     }
 
     /** Lê o dado do toque. Vazio se não for de um botão do lembrete ou se o id não for um UUID. */
@@ -26,15 +56,17 @@ public class BotoesDoLembrete {
         if (dado == null) {
             return Optional.empty();
         }
-        if (dado.startsWith(CONFIRMAR)) {
-            return uuid(dado.substring(CONFIRMAR.length()))
-                    .map(id -> new ToqueLido(id, RespostaDoPaciente.CONFIRMADA));
-        }
-        if (dado.startsWith(REMARCAR)) {
-            return uuid(dado.substring(REMARCAR.length()))
-                    .map(id -> new ToqueLido(id, RespostaDoPaciente.REMARCACAO));
+        for (Acao acao : Acao.values()) {
+            if (dado.startsWith(acao.prefixo)) {
+                return uuid(dado.substring(acao.prefixo.length()))
+                        .map(id -> new ToqueLido(id, acao));
+            }
         }
         return Optional.empty();
+    }
+
+    private static Botao botao(String texto, Acao acao, UUID notificacaoId) {
+        return new Botao(texto, acao.prefixo + notificacaoId);
     }
 
     private static Optional<UUID> uuid(String texto) {
@@ -45,6 +77,7 @@ public class BotoesDoLembrete {
         }
     }
 
-    public record ToqueLido(UUID notificacaoId, RespostaDoPaciente resposta) {
+    public record ToqueLido(UUID notificacaoId, Acao acao) {
     }
+
 }

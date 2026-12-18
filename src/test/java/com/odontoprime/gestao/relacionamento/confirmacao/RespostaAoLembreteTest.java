@@ -40,6 +40,13 @@ class RespostaAoLembreteTest extends TesteDeIntegracao {
     }
 
     @Test
+    void pedidoDeCancelamentoEhRegistrado() {
+        assertThat(respostas.registrar(lembrete, CHAT, RespostaDoPaciente.CANCELAMENTO)).isEqualTo(Desfecho.REGISTRADA);
+
+        assertThat(respostaGravada()).isEqualTo("CANCELAMENTO");
+    }
+
+    @Test
     void segundoToqueNaoMudaAPrimeiraResposta() {
         respostas.registrar(lembrete, CHAT, RespostaDoPaciente.CONFIRMADA);
 

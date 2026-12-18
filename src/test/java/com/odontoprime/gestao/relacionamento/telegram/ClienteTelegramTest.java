@@ -112,7 +112,7 @@ class ClienteTelegramTest {
                 .andExpect(jsonPath("$.chat_id").value(42))
                 .andExpect(jsonPath("$.reply_markup.inline_keyboard[0][0].text").value("Confirmo"))
                 .andExpect(jsonPath("$.reply_markup.inline_keyboard[0][0].callback_data").value("confirmar:x"))
-                .andExpect(jsonPath("$.reply_markup.inline_keyboard[0][1].callback_data").value("remarcar:x"))
+                .andExpect(jsonPath("$.reply_markup.inline_keyboard[1][0].callback_data").value("remarcar:x"))
                 .andRespond(withSuccess("{\"ok\": true, \"result\": {}}", MediaType.APPLICATION_JSON));
 
         cliente.enviarComBotoes(42, "Você confirma?", List.of(
@@ -131,6 +131,22 @@ class ClienteTelegramTest {
                 .andRespond(withSuccess("{\"ok\": true, \"result\": true}", MediaType.APPLICATION_JSON));
 
         cliente.responderToque("toque-1", "Presença confirmada!");
+
+        servidor.verify();
+    }
+
+    @Test
+    void trocarBotoesColocaOsNovosNaMensagem() {
+        servidor.expect(requestTo(API + "/editMessageReplyMarkup"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(jsonPath("$.message_id").value(555))
+                .andExpect(jsonPath("$.reply_markup.inline_keyboard[0][0].text").value("Sim, cancelar"))
+                .andExpect(jsonPath("$.reply_markup.inline_keyboard[1][0].text").value("Voltar"))
+                .andRespond(withSuccess("{\"ok\": true, \"result\": {}}", MediaType.APPLICATION_JSON));
+
+        cliente.trocarBotoes(42, 555, List.of(
+                new ClienteTelegram.Botao("Sim, cancelar", "cancelar:x"),
+                new ClienteTelegram.Botao("Voltar", "voltar:x")));
 
         servidor.verify();
     }

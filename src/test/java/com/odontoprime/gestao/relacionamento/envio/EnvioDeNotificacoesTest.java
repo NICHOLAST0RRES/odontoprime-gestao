@@ -169,6 +169,18 @@ class EnvioDeNotificacoesTest extends TesteDeIntegracao {
     }
 
     @Test
+    void duasHorasDeQuemCancelouEDispensado() {
+        vincular();
+        UUID id = notificacao("LembreteDeConsulta", lembrete("DUAS_HORAS", QUINTA_9H), 0);
+        responder(id, "CANCELAMENTO");
+
+        assertThat(envio.enviarPendentes()).isZero();
+
+        assertThat(status(id)).isEqualTo("DISPENSADA");
+        verifyNoInteractions(telegram);
+    }
+
+    @Test
     void duasHorasDeQuemPediuRemarcacaoEDispensado() {
         vincular();
         UUID id = notificacao("LembreteDeConsulta", lembrete("DUAS_HORAS", QUINTA_9H), 0);

@@ -22,6 +22,10 @@ public record NotificacaoPendente(UUID id, String tipo, int tentativas,
     public boolean pedeResposta() {
         return ehLembrete() && resposta == null;
     }
+
+    public boolean pacienteDisseQueNaoVem() {
+        return resposta == RespostaDoPaciente.REMARCACAO || resposta == RespostaDoPaciente.CANCELAMENTO;
+    }
 }
 
 
