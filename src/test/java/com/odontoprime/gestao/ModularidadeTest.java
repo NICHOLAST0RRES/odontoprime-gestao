@@ -23,6 +23,6 @@ class ModularidadeTest {
     @Test
     void encontraOsDoisModulos() {
         // Sem esta checagem, um erro de pacote faria o verify() passar sem analisar nada.
-        assertThat(modulos).hasSize(2);
+        assertThat(modulos).hasSize(3);
     }
 }
