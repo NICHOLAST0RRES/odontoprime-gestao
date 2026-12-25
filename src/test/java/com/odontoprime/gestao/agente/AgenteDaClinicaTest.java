@@ -69,6 +69,19 @@ class AgenteDaClinicaTest {
     }
 
     @Test
+    void quebraDeLinhaEscritaComoTextoViraQuebraDeVerdade() {
+        modeloResponde("Horários:\\n- 08:00", "end_turn");
+
+        assertThat(agente("chave").responder(TELEFONE, "tem horário?")).isEqualTo("Horários:\n- 08:00");
+    }
+
+    @Test
+    void soFicaAtivoComAChaveDoAtendimento() {
+        assertThat(agente("chave").ativo()).isTrue();
+        assertThat(agente("").ativo()).isFalse();
+    }
+
+    @Test
     void oModeloRecebeADataDaClinica() {
         modeloResponde("ok", "end_turn");
 

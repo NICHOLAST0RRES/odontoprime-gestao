@@ -15,10 +15,12 @@ import java.time.ZoneOffset;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 /**
  * Protege a regra de quem pode vincular qual telefone, com o banco de verdade e o
@@ -59,6 +61,29 @@ class VinculoDoTelegramTest extends TesteDeIntegracao {
 
         verify(telegram).enviarTirandoTeclado(42, VinculoDoTelegram.JA_VINCULADO);
         verify(telegram, never()).pedirTelefone(anyLong(), anyString());
+    }
+
+    @Test
+    void textoDeQuemJaVinculouVaiProAgenteComOTelefoneVinculado() {
+        vinculo.tratar(contato(42, 99, 99L, "5571999998888"));
+        ConversaComOAgente conversa = mock(ConversaComOAgente.class);
+        when(conversa.aceita("tem horário?")).thenReturn(true);
+
+        new VinculoDoTelegram(jdbc, telegram, relogio, conversa).tratar(texto(42, "tem horário?"));
+
+        verify(conversa).receber(42, "5571999998888", "tem horário?");
+        verify(telegram, never()).enviarTirandoTeclado(42, VinculoDoTelegram.JA_VINCULADO);
+    }
+
+    @Test
+    void quemNaoVinculouNuncaFalaComOAgente() {
+        ConversaComOAgente conversa = mock(ConversaComOAgente.class);
+        when(conversa.aceita(anyString())).thenReturn(true);
+
+        new VinculoDoTelegram(jdbc, telegram, relogio, conversa).tratar(texto(42, "tem horário?"));
+
+        verify(conversa, never()).receber(anyLong(), anyString(), anyString());
+        verify(telegram).pedirTelefone(42, VinculoDoTelegram.BOAS_VINDAS);
     }
 
     @Test
@@ -110,6 +135,10 @@ class VinculoDoTelegramTest extends TesteDeIntegracao {
         vinculo.tratar(new Update(1, null));
 
         verifyNoInteractions(telegram);
+    }
+
+    private static Update texto(long chat, String texto) {
+        return new Update(2, new Mensagem(new Chat(chat, "private"), new Usuario(99), texto, null));
     }
 
     private static Update contato(long chat, long remetente, Long donoDoContato, String telefone) {

@@ -66,6 +66,11 @@ public class ClienteTelegram {
         enviar(Map.<String, Object>of("chat_id", chatId, "text", texto, "reply_markup", tecladoInline(botoes)));
     }
 
+    /** Mostra "digitando..." na conversa por alguns segundos. */
+    public void mostrarDigitando(long chatId) {
+        chamar("/sendChatAction", Map.<String, Object>of("chat_id", chatId, "action", "typing"));
+    }
+
     /** Responde ao toque: para o "carregando" do botão e mostra um aviso curto. */
     public void responderToque(String toqueId, String aviso) {
         chamar("/answerCallbackQuery", Map.<String, Object>of("callback_query_id", toqueId, "text", aviso));

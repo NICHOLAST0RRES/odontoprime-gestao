@@ -12,6 +12,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 @SpringBootTest(properties = {
         "gestao.lembretes.atraso-inicial=PT24H",
         "gestao.telegram.token=",
+        "gestao.atendimento.chave=",   // agente desligado, mesmo com CHAVE_DO_GESTAO no terminal
         "gestao.eventos.intervalo-do-reenvio=PT24H"})
 @Import(InfraDeTeste.class)
 public abstract class TesteDeIntegracao {

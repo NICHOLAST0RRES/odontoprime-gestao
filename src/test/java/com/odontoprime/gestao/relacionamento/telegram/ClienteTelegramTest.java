@@ -68,6 +68,19 @@ class ClienteTelegramTest {
     }
 
     @Test
+    void mostrarDigitandoMandaAAcaoNaConversa() {
+        servidor.expect(requestTo(API + "/sendChatAction"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(jsonPath("$.chat_id").value(42))
+                .andExpect(jsonPath("$.action").value("typing"))
+                .andRespond(withSuccess("{\"ok\": true}", MediaType.APPLICATION_JSON));
+
+        cliente.mostrarDigitando(42);
+
+        servidor.verify();
+    }
+
+    @Test
     void pedirTelefoneMandaOBotaoDeContato() {
         servidor.expect(requestTo(API + "/sendMessage"))
                 .andExpect(method(HttpMethod.POST))
