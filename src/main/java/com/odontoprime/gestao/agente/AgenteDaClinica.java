@@ -102,6 +102,10 @@ public class AgenteDaClinica {
         boolean passouDoLimite = ToolCallLimitExceededException.FINISH_REASON
                 .equals(resultado.getMetadata().getFinishReason());
         String texto = resultado.getOutput().getText();
-        return passouDoLimite || texto == null || texto.isBlank() ? INDISPONIVEL : texto.strip();
+
+        // Às vezes o modelo escreve a quebra de linha como texto: \n
+        return passouDoLimite || texto == null || texto.isBlank()
+                ? INDISPONIVEL : texto.replace("\\n", "\n").strip();
+
     }
 }
