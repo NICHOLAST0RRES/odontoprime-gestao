@@ -29,6 +29,7 @@
 	<properties>
 		<java.version>17</java.version>
 		<spring-modulith.version>2.1.3</spring-modulith.version>
+		<spring-ai.version>2.0.3</spring-ai.version>
 	</properties>
 
 	<dependencyManagement>
@@ -40,8 +41,17 @@
 				<type>pom</type>
 				<scope>import</scope>
 			</dependency>
+
+			<dependency>
+				<groupId>org.springframework.ai</groupId>
+				<artifactId>spring-ai-bom</artifactId>
+				<version>${spring-ai.version}</version>
+				<type>pom</type>
+				<scope>import</scope>
+			</dependency>
 		</dependencies>
 	</dependencyManagement>
+
 	<dependencies>
 		<dependency>
 			<groupId>tools.jackson.core</groupId>
@@ -109,6 +119,16 @@
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-restclient</artifactId>
 		</dependency>
+
+		<dependency>
+			<groupId>org.springframework.ai</groupId>
+			<artifactId>spring-ai-starter-model-bedrock-converse</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>org.springframework.ai</groupId>
+			<artifactId>spring-ai-mcp</artifactId>
+		</dependency>
+
 
 		<dependency>
 			<groupId>org.testcontainers</groupId>
