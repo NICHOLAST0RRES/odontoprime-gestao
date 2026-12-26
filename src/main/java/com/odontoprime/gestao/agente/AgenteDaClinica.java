@@ -67,8 +67,13 @@ public class AgenteDaClinica {
         this.fuso = ZoneId.of(fuso);
     }
 
+    /** Sem a chave do Atendimento, o bot segue só com os avisos. */
+    public boolean ativo() {
+        return propriedades.ativo();
+    }
+
     public String responder(String telefone, String pergunta) {
-        if (!propriedades.ativo()) {
+        if (!ativo()) {
             return INDISPONIVEL;
         }
         try {
@@ -102,10 +107,8 @@ public class AgenteDaClinica {
         boolean passouDoLimite = ToolCallLimitExceededException.FINISH_REASON
                 .equals(resultado.getMetadata().getFinishReason());
         String texto = resultado.getOutput().getText();
-
         // Às vezes o modelo escreve a quebra de linha como texto: \n
         return passouDoLimite || texto == null || texto.isBlank()
                 ? INDISPONIVEL : texto.replace("\\n", "\n").strip();
-
     }
 }

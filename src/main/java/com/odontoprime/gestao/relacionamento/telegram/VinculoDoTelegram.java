@@ -23,11 +23,13 @@ public class VinculoDoTelegram {
     private final JdbcTemplate jdbc;
     private final ClienteTelegram telegram;
     private final Clock relogio;
+    private final ConversaComOAgente conversa;
 
-    public VinculoDoTelegram(JdbcTemplate jdbc, ClienteTelegram telegram, Clock relogio) {
+    public VinculoDoTelegram(JdbcTemplate jdbc, ClienteTelegram telegram, Clock relogio, ConversaComOAgente conversa) {
         this.jdbc = jdbc;
         this.telegram = telegram;
         this.relogio = relogio;
+        this.conversa = conversa;
     }
 
     public void tratar(Update update) {
@@ -42,11 +44,13 @@ public class VinculoDoTelegram {
         Optional<String> jaVinculado = telefoneVinculadoA(chatId);
 
         if (mensagem.contact() == null) {
-            // Quem já vinculou não recebe o botão de novo: era ele que deixava repetir o "Pronto!".
-            if (jaVinculado.isPresent()) {
-                telegram.enviarTirandoTeclado(chatId, JA_VINCULADO);
-            } else {
+            if (jaVinculado.isEmpty()) {
                 telegram.pedirTelefone(chatId, BOAS_VINDAS);
+            } else if (conversa.aceita(mensagem.text())) {
+                conversa.receber(chatId, jaVinculado.get(), mensagem.text());
+            } else {
+                // /start, figurinha ou agente desligado. Sem o botão: era ele que deixava repetir o "Pronto!".
+                telegram.enviarTirandoTeclado(chatId, JA_VINCULADO);
             }
             return;
         }
