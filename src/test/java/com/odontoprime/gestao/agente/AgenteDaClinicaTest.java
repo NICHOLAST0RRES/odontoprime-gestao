@@ -5,13 +5,19 @@ import com.odontoprime.gestao.agente.atendimento.FerramentasDoAtendimento;
 import com.odontoprime.gestao.agente.atendimento.PedidoDeToken;
 import com.odontoprime.gestao.agente.atendimento.PedidoDeToken.Situacao;
 import com.odontoprime.gestao.agente.atendimento.PropriedadesDoAtendimento;
+import com.odontoprime.gestao.agente.conversa.Decisao;
+import com.odontoprime.gestao.agente.conversa.LimiteDeMensagens;
+import com.odontoprime.gestao.agente.conversa.MemoriaDaConversa;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.messages.Message;
+import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.metadata.ChatGenerationMetadata;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
@@ -20,6 +26,7 @@ import org.springframework.ai.chat.prompt.ChatOptions;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.model.tool.ToolCallLimitExceededException;
 import org.springframework.ai.tool.ToolCallbackProvider;
+import org.springframework.dao.QueryTimeoutException;
 import org.springframework.web.client.ResourceAccessException;
 
 import java.time.Clock;
@@ -32,7 +39,9 @@ import java.util.function.Function;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -49,9 +58,13 @@ class AgenteDaClinicaTest {
     private final ChatModel modelo = mock(ChatModel.class);
     private final ClienteDoAtendimento atendimento = mock(ClienteDoAtendimento.class);
     private final FerramentasDoAtendimento ferramentas = mock(FerramentasDoAtendimento.class);
+    private final LimiteDeMensagens limite = mock(LimiteDeMensagens.class);
+    private final MemoriaDaConversa memoria = mock(MemoriaDaConversa.class);
 
     @BeforeEach
     void caminhoFeliz() {
+        when(limite.avaliar(TELEFONE)).thenReturn(Decisao.LIBERADA);
+        when(memoria.historico(TELEFONE)).thenReturn(List.of());
         when(modelo.getOptions()).thenReturn(ChatOptions.builder().build());
         when(atendimento.pedirToken(TELEFONE)).thenReturn(
                 new PedidoDeToken(Situacao.EMITIDO, TOKEN, OffsetDateTime.parse("2026-12-24T02:30:00Z")));
@@ -65,14 +78,14 @@ class AgenteDaClinicaTest {
     void devolveOTextoDoModelo() {
         modeloResponde("  Você tem uma consulta amanhã.\n", "end_turn");
 
-        assertThat(agente("chave").responder(TELEFONE, "tenho consulta?")).isEqualTo("Você tem uma consulta amanhã.");
+        assertThat(agente("chave").responder(TELEFONE, "tenho consulta?")).contains("Você tem uma consulta amanhã.");
     }
 
     @Test
     void quebraDeLinhaEscritaComoTextoViraQuebraDeVerdade() {
         modeloResponde("Horários:\\n- 08:00", "end_turn");
 
-        assertThat(agente("chave").responder(TELEFONE, "tem horário?")).isEqualTo("Horários:\n- 08:00");
+        assertThat(agente("chave").responder(TELEFONE, "tem horário?")).contains("Horários:\n- 08:00");
     }
 
     @Test
@@ -92,6 +105,52 @@ class AgenteDaClinicaTest {
     }
 
     @Test
+    void oModeloRecebeAConversaAnteriorEDepoisAPergunta() {
+        when(memoria.historico(TELEFONE)).thenReturn(List.of(
+                new UserMessage("tem horário segunda?"), new AssistantMessage("Com a Dra. Ana ou o Dr. Carlos?")));
+        modeloResponde("Ela tem às 08:00.", "end_turn");
+
+        agente("chave").responder(TELEFONE, "Dra. Ana");
+
+        assertThat(promptEnviado().getInstructions()).extracting(Message::getText).endsWith(
+                "tem horário segunda?", "Com a Dra. Ana ou o Dr. Carlos?", "Dra. Ana");
+        verify(memoria).guardar(TELEFONE, "Dra. Ana", "Ela tem às 08:00.");
+    }
+
+    @Test
+    void falhaNaoEntraNaMemoria() {
+        modeloResponde("", "end_turn");
+
+        assertThat(agente("chave").responder(TELEFONE, "oi")).contains(AgenteDaClinica.INDISPONIVEL);
+        verify(memoria, never()).guardar(anyString(), anyString(), anyString());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"AVISAR_MINUTO,seguidas", "AVISAR_DIA,limite", "OCUPADO,muitas conversas"})
+    void acimaDoLimiteAvisaSemChamarOModelo(Decisao decisao, String trechoDoAviso) {
+        when(limite.avaliar(TELEFONE)).thenReturn(decisao);
+
+        assertThat(agente("chave").responder(TELEFONE, "oi").orElseThrow()).contains(trechoDoAviso);
+        verifyNoInteractions(atendimento, ferramentas);
+    }
+
+    @Test
+    void quemJaFoiAvisadoNaoRecebeOutraResposta() {
+        when(limite.avaliar(TELEFONE)).thenReturn(Decisao.IGNORAR);
+
+        assertThat(agente("chave").responder(TELEFONE, "oi")).isEmpty();
+        verifyNoInteractions(atendimento, ferramentas);
+    }
+
+    @Test
+    void redisForaDoArViraAvisoSemGastarOModelo() {
+        when(limite.avaliar(TELEFONE)).thenThrow(new QueryTimeoutException("Redis"));
+
+        assertThat(agente("chave").responder(TELEFONE, "oi")).contains(AgenteDaClinica.INDISPONIVEL);
+        verifyNoInteractions(atendimento, ferramentas);
+    }
+
+    @Test
     void perguntaComChavesChegaComoFoiEscrita() {
         modeloResponde("ok", "end_turn");
 
@@ -105,13 +164,13 @@ class AgenteDaClinicaTest {
     void semTokenMandaPraRecepcaoSemChamarOModelo(Situacao situacao) {
         when(atendimento.pedirToken(TELEFONE)).thenReturn(new PedidoDeToken(situacao, null, null));
 
-        assertThat(agente("chave").responder(TELEFONE, "oi")).isEqualTo(AgenteDaClinica.FALE_COM_A_RECEPCAO);
+        assertThat(agente("chave").responder(TELEFONE, "oi")).contains(AgenteDaClinica.FALE_COM_A_RECEPCAO);
         verifyNoInteractions(ferramentas);
     }
 
     @Test
     void semChaveOAgenteFicaDesligado() {
-        assertThat(agente("").responder(TELEFONE, "oi")).isEqualTo(AgenteDaClinica.INDISPONIVEL);
+        assertThat(agente("").responder(TELEFONE, "oi")).contains(AgenteDaClinica.INDISPONIVEL);
         verifyNoInteractions(atendimento, ferramentas);
     }
 
@@ -119,27 +178,27 @@ class AgenteDaClinicaTest {
     void avisoDoLimiteDeFerramentasNaoChegaAoPaciente() {
         modeloResponde("Total tool call limit (6) exceeded for this turn", ToolCallLimitExceededException.FINISH_REASON);
 
-        assertThat(agente("chave").responder(TELEFONE, "oi")).isEqualTo(AgenteDaClinica.INDISPONIVEL);
+        assertThat(agente("chave").responder(TELEFONE, "oi")).contains(AgenteDaClinica.INDISPONIVEL);
     }
 
     @Test
     void atendimentoForaDoArViraAviso() {
         when(atendimento.pedirToken(TELEFONE)).thenThrow(new ResourceAccessException("sem rede"));
 
-        assertThat(agente("chave").responder(TELEFONE, "oi")).isEqualTo(AgenteDaClinica.INDISPONIVEL);
+        assertThat(agente("chave").responder(TELEFONE, "oi")).contains(AgenteDaClinica.INDISPONIVEL);
     }
 
     @Test
     void falhaDoModeloViraAviso() {
         when(modelo.call(any(Prompt.class))).thenThrow(new IllegalStateException("ThrottlingException"));
 
-        assertThat(agente("chave").responder(TELEFONE, "oi")).isEqualTo(AgenteDaClinica.INDISPONIVEL);
+        assertThat(agente("chave").responder(TELEFONE, "oi")).contains(AgenteDaClinica.INDISPONIVEL);
     }
 
     private AgenteDaClinica agente(String chave) {
         Clock relogio = Clock.fixed(Instant.parse("2026-12-24T01:30:00Z"), ZoneOffset.UTC);
         return new AgenteDaClinica(ChatClient.builder(modelo), atendimento, ferramentas,
-                new PropriedadesDoAtendimento("http://atendimento", chave), relogio, "America/Bahia");
+                new PropriedadesDoAtendimento("http://atendimento", chave), limite, memoria, relogio, "America/Bahia");
     }
 
     private void modeloResponde(String texto, String motivoDoFim) {
