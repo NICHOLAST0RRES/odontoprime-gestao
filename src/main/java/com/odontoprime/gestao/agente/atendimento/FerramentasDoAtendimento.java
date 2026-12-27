@@ -5,12 +5,14 @@ import io.modelcontextprotocol.client.McpSyncClient;
 import io.modelcontextprotocol.client.transport.HttpClientStreamableHttpTransport;
 import org.springframework.ai.mcp.McpToolNamePrefixGenerator;
 import org.springframework.ai.mcp.SyncMcpToolCallbackProvider;
+import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.ToolCallbackProvider;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.stream.Stream;
 
 import java.util.Set;
 
@@ -40,13 +42,21 @@ public class FerramentasDoAtendimento {
         McpSyncClient mcp = McpClient.sync(transporte).requestTimeout(Duration.ofSeconds(15)).build();
         try {
             mcp.initialize();
-            return acao.apply(SyncMcpToolCallbackProvider.builder()
+            ToolCallbackProvider doAtendimento = SyncMcpToolCallbackProvider.builder()
                     .mcpClients(mcp)
                     .toolFilter((conexao, ferramenta) -> PERMITIDAS.contains(ferramenta.name()))
                     .toolNamePrefixGenerator(McpToolNamePrefixGenerator.noPrefix())
-                    .build());
+                    .build();
+            return acao.apply(ToolCallbackProvider.from(Stream.of(doAtendimento.getToolCallbacks())
+                    .map(FerramentasDoAtendimento::adaptar)
+                    .toList()));
         } finally {
             mcp.closeGracefully();
         }
+    }
+
+    private static ToolCallback adaptar(ToolCallback ferramenta) {
+        boolean listaConsultas = ConsultasDeQuemConversa.NOME.equals(ferramenta.getToolDefinition().name());
+        return listaConsultas ? new ConsultasDeQuemConversa(ferramenta) : ferramenta;
     }
 }

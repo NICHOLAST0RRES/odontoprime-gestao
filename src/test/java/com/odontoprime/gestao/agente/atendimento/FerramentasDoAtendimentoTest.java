@@ -55,6 +55,14 @@ class FerramentasDoAtendimentoTest {
     }
 
     @Test
+    void aListaDeConsultasChegaAdaptadaAoModelo() {
+        boolean adaptada = ferramentas.usar("token-da-maria", disponiveis -> Stream.of(disponiveis.getToolCallbacks())
+                .anyMatch(ConsultasDeQuemConversa.class::isInstance));
+
+        assertThat(adaptada).isTrue();
+    }
+
+    @Test
     void cadaUsoVaiComOTokenDoProprioPaciente() {
         nomesDasFerramentas("token-da-maria");
         assertThat(autorizacoes).isNotEmpty().containsOnly("Bearer token-da-maria");
