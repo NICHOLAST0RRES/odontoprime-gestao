@@ -6,6 +6,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.data.redis.core.RedisCallback;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
@@ -20,6 +22,9 @@ public abstract class TesteDeIntegracao {
     @Autowired
     protected JdbcTemplate jdbc;
 
+    @Autowired
+    protected StringRedisTemplate redis;
+
     // Nenhum teste fala com o Telegram de verdade. Fica na base pra todos compartilharem o mesmo contexto.
     @MockitoBean
     protected ClienteTelegram telegram;
@@ -31,6 +36,10 @@ public abstract class TesteDeIntegracao {
     void comecarDoZero() {
         relogio.voltarAoInicio();
         jdbc.execute("truncate table event_publication, confirmacoes, contatos_telegram, lembretes, notificacoes, mensagens_processadas, ultimo_evento_por_consulta");
+        redis.execute((RedisCallback<Object>) conexao -> {
+            conexao.serverCommands().flushAll();
+            return null;
+        });
     }
 
     protected int contar(String tabela) {

@@ -62,7 +62,7 @@ public class ConversaComOAgente implements DisposableBean {
     private void responder(long chatId, String telefone, String texto) {
         try {
             telegram.mostrarDigitando(chatId);
-            telegram.enviarMensagem(chatId, agente.responder(telefone, texto));
+            agente.responder(telefone, texto).ifPresent(resposta -> telegram.enviarMensagem(chatId, resposta));
         } catch (RestClientException e) {
             // Só o nome da exceção: a mensagem traz a URL, e a URL traz o token do bot.
             log.warn("Falha ao responder a conversa pelo Telegram ({})", e.getClass().getSimpleName());

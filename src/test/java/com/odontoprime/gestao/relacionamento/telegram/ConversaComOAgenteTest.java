@@ -10,6 +10,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InOrder;
 import org.springframework.web.client.ResourceAccessException;
 
+import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
@@ -21,6 +22,7 @@ import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.timeout;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -51,7 +53,7 @@ class ConversaComOAgenteTest {
                 lentaComecou.countDown();
                 liberarLenta.await(ESPERA, TimeUnit.MILLISECONDS);
             }
-            return "resposta: " + pergunta;
+            return "ignorada".equals(pergunta) ? Optional.empty() : Optional.of("resposta: " + pergunta);
         });
     }
 
@@ -88,6 +90,16 @@ class ConversaComOAgenteTest {
         InOrder ordem = inOrder(telegram);
         ordem.verify(telegram).mostrarDigitando(1);
         ordem.verify(telegram).enviarMensagem(1, "resposta: oi");
+    }
+
+    @Test
+    void mensagemIgnoradaPeloLimiteNaoRecebeResposta() {
+        conversa.receber(1, TELEFONE, "ignorada");
+        conversa.receber(1, TELEFONE, "depois");
+
+        // Quando a segunda é respondida, a primeira já passou pela fila.
+        verify(telegram, timeout(ESPERA)).enviarMensagem(1, "resposta: depois");
+        verify(telegram, times(1)).enviarMensagem(anyLong(), anyString());
     }
 
     @Test
