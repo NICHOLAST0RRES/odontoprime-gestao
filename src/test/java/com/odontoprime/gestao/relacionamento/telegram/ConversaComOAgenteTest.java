@@ -1,6 +1,8 @@
 package com.odontoprime.gestao.relacionamento.telegram;
 
 import com.odontoprime.gestao.agente.AgenteDaClinica;
+import com.odontoprime.gestao.agente.ConfirmacaoDoPedido;
+import com.odontoprime.gestao.agente.RespostaDoAgente;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -37,8 +39,9 @@ class ConversaComOAgenteTest {
     private static final long ESPERA = 5_000;
 
     private final AgenteDaClinica agente = mock(AgenteDaClinica.class);
+    private final ConfirmacaoDoPedido confirmacao = mock(ConfirmacaoDoPedido.class);
     private final ClienteTelegram telegram = mock(ClienteTelegram.class);
-    private final ConversaComOAgente conversa = new ConversaComOAgente(agente, telegram);
+    private final ConversaComOAgente conversa = new ConversaComOAgente(agente, confirmacao, telegram);
 
     // O agente simulado prende a pergunta "lenta" até o teste liberar.
     private final CountDownLatch lentaComecou = new CountDownLatch(1);
@@ -53,7 +56,7 @@ class ConversaComOAgenteTest {
                 lentaComecou.countDown();
                 liberarLenta.await(ESPERA, TimeUnit.MILLISECONDS);
             }
-            return "ignorada".equals(pergunta) ? Optional.empty() : Optional.of("resposta: " + pergunta);
+            return "ignorada".equals(pergunta) ? Optional.empty() : Optional.of(new RespostaDoAgente("resposta: " + pergunta, Optional.empty()));
         });
     }
 
@@ -152,12 +155,43 @@ class ConversaComOAgenteTest {
 
     @Test
     void falhaDoTelegramNaoParaAFila() {
-        doThrow(new ResourceAccessException("sem rede")).doNothing().when(telegram).mostrarDigitando(anyLong());
+        doThrow(new ResourceAccessException("sem rede")).when(telegram).enviarMensagem(1, "resposta: primeira");
 
         conversa.receber(1, TELEFONE, "primeira");
         conversa.receber(1, TELEFONE, "segunda");
 
         verify(telegram, timeout(ESPERA)).enviarMensagem(1, "resposta: segunda");
-        verify(telegram, never()).enviarMensagem(1, "resposta: primeira");
+    }
+
+    @Test
+    void semODigitandoARespostaVaiDoMesmoJeito() {
+        doThrow(new ResourceAccessException("sem rede")).when(telegram).mostrarDigitando(anyLong());
+
+        conversa.receber(1, TELEFONE, "oi");
+
+        verify(telegram, timeout(ESPERA)).enviarMensagem(1, "resposta: oi");
+    }
+
+    @Test
+    void pedidoPendenteVaiComOsBotoes() {
+        String pedido = "0199f000-0000-7000-8000-0000000000aa";
+        when(agente.responder(TELEFONE, "marca às 9h"))
+                .thenReturn(Optional.of(new RespostaDoAgente("Marcar esta consulta?", Optional.of(pedido))));
+
+        conversa.receber(1, TELEFONE, "marca às 9h");
+
+        verify(telegram, timeout(ESPERA)).enviarComBotoes(1, "Marcar esta consulta?", BotoesDoPedido.para(pedido));
+    }
+
+    @Test
+    void toqueConfirmaOuDesisteEMandaOResultado() {
+        when(confirmacao.confirmar(TELEFONE, "p1")).thenReturn("Pronto!");
+        when(confirmacao.desistir(TELEFONE, "p2")).thenReturn("Tudo bem.");
+
+        assertThat(conversa.receberToque(1, TELEFONE, "p1", true)).isTrue();
+        assertThat(conversa.receberToque(1, TELEFONE, "p2", false)).isTrue();
+
+        verify(telegram, timeout(ESPERA)).enviarMensagem(1, "Pronto!");
+        verify(telegram, timeout(ESPERA)).enviarMensagem(1, "Tudo bem.");
     }
 }

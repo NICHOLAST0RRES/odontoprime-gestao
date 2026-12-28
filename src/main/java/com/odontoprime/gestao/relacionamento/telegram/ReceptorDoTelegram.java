@@ -20,17 +20,19 @@ class ReceptorDoTelegram {
     private final VinculoDoTelegram vinculo;
     private final PropriedadesDoTelegram propriedades;
     private final ToqueNoLembrete toqueNoLembrete;
+    private final ToqueNoPedido toqueNoPedido;
 
     // Em memória: depois de reiniciar, o Telegram reenvia o que não foi confirmado,
     // e a vinculação é idempotente.
     private long proximoUpdate = 0;
 
-    ReceptorDoTelegram(ClienteTelegram telegram, VinculoDoTelegram vinculo, PropriedadesDoTelegram propriedades , ToqueNoLembrete toqueNoLembrete) {
+    ReceptorDoTelegram(ClienteTelegram telegram, VinculoDoTelegram vinculo, PropriedadesDoTelegram propriedades,
+                       ToqueNoLembrete toqueNoLembrete, ToqueNoPedido toqueNoPedido) {
         this.telegram = telegram;
         this.vinculo = vinculo;
         this.propriedades = propriedades;
         this.toqueNoLembrete = toqueNoLembrete;
-
+        this.toqueNoPedido = toqueNoPedido;
     }
 
     @Scheduled(fixedDelayString = "${gestao.telegram.intervalo-do-polling:PT1S}")
@@ -52,7 +54,9 @@ class ReceptorDoTelegram {
             // Avança antes de tratar: uma mensagem que sempre falha não trava as outras.
             proximoUpdate = update.updateId() + 1;
             try {
-                if (update.toque() != null) {
+                if (update.toque() != null && BotoesDoPedido.ehDePedido(update.toque().data())) {
+                    toqueNoPedido.tratar(update.toque());
+                } else if (update.toque() != null) {
                     toqueNoLembrete.tratar(update.toque());
                 } else {
                     vinculo.tratar(update);

@@ -82,7 +82,8 @@ public class VinculoDoTelegram {
         telegram.enviarTirandoTeclado(chatId, VINCULADO);
     }
 
-    private Optional<String> telefoneVinculadoA(long chatId) {
+    /** O telefone que esta conversa provou ser dela, se já vinculou. */
+    Optional<String> telefoneVinculadoA(long chatId) {
         return jdbc.query("select telefone from contatos_telegram where chat_id = ? order by vinculado_em desc limit 1",
                 (rs, linha) -> rs.getString(1), chatId).stream().findFirst();
     }

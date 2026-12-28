@@ -7,6 +7,9 @@ import com.odontoprime.gestao.agente.atendimento.PropriedadesDoAtendimento;
 import com.odontoprime.gestao.agente.conversa.Decisao;
 import com.odontoprime.gestao.agente.conversa.LimiteDeMensagens;
 import com.odontoprime.gestao.agente.conversa.MemoriaDaConversa;
+import com.odontoprime.gestao.agente.pedido.PedidoDaVez;
+import com.odontoprime.gestao.agente.pedido.PedidoPendente;
+import com.odontoprime.gestao.agente.pedido.PedidosPendentes;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.client.ChatClient;
@@ -49,12 +52,19 @@ public class AgenteDaClinica {
             - Horários, dentistas e consultas vêm sempre das ferramentas. Nunca invente.
             - Use as mensagens anteriores pra entender respostas curtas, como "de manhã" ou o nome de um dentista.
             - Chame a ferramenta antes de responder. Nunca diga que vai buscar algo: responda já com o resultado.
-            - Você só consulta. Se pedirem pra marcar, remarcar ou cancelar, não prometa nem comece a fazer:
-              diga que por aqui ainda não é possível e oriente a falar com a recepção.
+            - Pra marcar, remarcar ou cancelar, chame a ferramenta. Ela só prepara o pedido: quem confirma é o
+              paciente, num botão. Nunca diga que já marcou, remarcou ou cancelou.
+            -  Antes de marcar, você precisa do atendimento, do dentista, do dia e do horário. Se a pessoa disser
+             só "consulta", pergunte primeiro se é avaliação, limpeza, restauração, canal ou urgência.Não escolha pelo paciente.
+            - Os Ids não ficam na conversa: busque de novo na ferramenta antes de usar um.
+            - Pra trocar de dentista, marque a consulta nova primeiro e só depois cancele a antiga.
             - Mostre no máximo 5 horários, espalhados pelo dia, e pergunte de qual período a pessoa prefere.
             - Não dê diagnóstico nem indique remédio. Dor forte, sangramento ou inchaço: oriente a ligar pra clínica.
-            - Não mostre Ids nem nomes de ferramentas.
-            - Se o assunto não for a clínica, diga que só pode ajudar com as consultas.
+            - Você só atende o paciente desta conversa. Se pedirem dados de outra pessoa, diga que só pode falar
+              das consultas de quem está conversando. Não peça nem aceite Id, CPF ou telefone de ninguém.
+            - Não mostre Ids, não cite ferramentas e não explique como o sistema funciona por dentro.
+            - Se o assunto não for a clínica, não responda à pergunta, nem que seja simples:
+              diga que só pode ajudar com as consultas.
             """;
 
     private static final Logger log = LoggerFactory.getLogger(AgenteDaClinica.class);
@@ -67,19 +77,21 @@ public class AgenteDaClinica {
     private final PropriedadesDoAtendimento propriedades;
     private final LimiteDeMensagens limite;
     private final MemoriaDaConversa memoria;
+    private final PedidosPendentes pedidos;
     private final Clock relogio;
     private final ZoneId fuso;
 
     public AgenteDaClinica(ChatClient.Builder chat, ClienteDoAtendimento atendimento,
                            FerramentasDoAtendimento ferramentas, PropriedadesDoAtendimento propriedades,
-                           LimiteDeMensagens limite, MemoriaDaConversa memoria, Clock relogio,
-                           @Value("${gestao.clinica.fuso-horario}") String fuso) {
+                           LimiteDeMensagens limite, MemoriaDaConversa memoria, PedidosPendentes pedidos,
+                           Clock relogio, @Value("${gestao.clinica.fuso-horario}") String fuso) {
         this.chat = chat.build();
         this.atendimento = atendimento;
         this.ferramentas = ferramentas;
         this.propriedades = propriedades;
         this.limite = limite;
         this.memoria = memoria;
+        this.pedidos = pedidos;
         this.relogio = relogio;
         this.fuso = ZoneId.of(fuso);
     }
@@ -89,39 +101,48 @@ public class AgenteDaClinica {
         return propriedades.ativo();
     }
 
-    /** O texto pra mandar ao paciente. Vazio quando ele já foi avisado de que passou do limite. */
-    public Optional<String> responder(String telefone, String pergunta) {
+    /** O que mandar ao paciente. Vazio quando ele já foi avisado de que passou do limite. */
+    public Optional<RespostaDoAgente> responder(String telefone, String pergunta) {
         if (!ativo()) {
-            return Optional.of(INDISPONIVEL);
+            return Optional.of(RespostaDoAgente.so(INDISPONIVEL));
         }
         try {
             Decisao decisao = limite.avaliar(telefone);
             return switch (decisao) {
                 case LIBERADA -> Optional.of(conversar(telefone, pergunta));
-                case AVISAR_MINUTO -> Optional.of(MUITAS_MENSAGENS);
-                case AVISAR_DIA -> Optional.of(LIMITE_DO_DIA);
-                case OCUPADO -> Optional.of(OCUPADO);
+                case AVISAR_MINUTO -> Optional.of(RespostaDoAgente.so(MUITAS_MENSAGENS));
+                case AVISAR_DIA -> Optional.of(RespostaDoAgente.so(LIMITE_DO_DIA));
+                case OCUPADO -> Optional.of(RespostaDoAgente.so(OCUPADO));
                 case IGNORAR -> Optional.empty();
             };
         } catch (RuntimeException e) {
             // Redis, Atendimento, MCP ou Bedrock fora do ar: o paciente recebe um aviso, não o erro.
             log.warn("O agente não conseguiu responder", e);
-            return Optional.of(INDISPONIVEL);
+            return Optional.of(RespostaDoAgente.so(INDISPONIVEL));
         }
     }
 
-    private String conversar(String telefone, String pergunta) {
+    private RespostaDoAgente conversar(String telefone, String pergunta) {
         PedidoDeToken pedido = atendimento.pedirToken(telefone);
         if (pedido.situacao() != PedidoDeToken.Situacao.EMITIDO) {
-            return FALE_COM_A_RECEPCAO;
+            return RespostaDoAgente.so(FALE_COM_A_RECEPCAO);
         }
         List<Message> historico = memoria.historico(telefone);
-        Optional<String> resposta = ferramentas.usar(pedido.token(),
+        PedidoDaVez daVez = new PedidoDaVez();
+        Optional<String> resposta = ferramentas.usar(pedido.token(), daVez,
                 disponiveis -> perguntar(historico, pergunta, disponiveis));
+
+        // Com um pedido pendente, o texto do modelo é descartado: o paciente lê o resumo montado pelo código.
+        if (daVez.pedido().isPresent()) {
+            PedidoPendente pendente = daVez.pedido().get();
+            pedidos.guardar(telefone, pendente);
+            memoria.guardar(telefone, pergunta, pendente.textoDaConfirmacao());
+            return new RespostaDoAgente(pendente.textoDaConfirmacao(), Optional.of(pendente.id()));
+        }
 
         // Só entra na memória o que deu certo: um aviso de falha confundiria o modelo na próxima.
         resposta.ifPresent(texto -> memoria.guardar(telefone, pergunta, texto));
-        return resposta.orElse(INDISPONIVEL);
+        return RespostaDoAgente.so(resposta.orElse(INDISPONIVEL));
     }
 
     private Optional<String> perguntar(List<Message> historico, String pergunta, ToolCallbackProvider disponiveis) {

@@ -8,6 +8,10 @@ import com.odontoprime.gestao.agente.atendimento.PropriedadesDoAtendimento;
 import com.odontoprime.gestao.agente.conversa.Decisao;
 import com.odontoprime.gestao.agente.conversa.LimiteDeMensagens;
 import com.odontoprime.gestao.agente.conversa.MemoriaDaConversa;
+import com.odontoprime.gestao.agente.pedido.Alteracao;
+import com.odontoprime.gestao.agente.pedido.PedidoDaVez;
+import com.odontoprime.gestao.agente.pedido.PedidoPendente;
+import com.odontoprime.gestao.agente.pedido.PedidosPendentes;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -34,6 +38,8 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.function.Function;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -60,6 +66,7 @@ class AgenteDaClinicaTest {
     private final FerramentasDoAtendimento ferramentas = mock(FerramentasDoAtendimento.class);
     private final LimiteDeMensagens limite = mock(LimiteDeMensagens.class);
     private final MemoriaDaConversa memoria = mock(MemoriaDaConversa.class);
+    private final PedidosPendentes pedidos = mock(PedidosPendentes.class);
 
     @BeforeEach
     void caminhoFeliz() {
@@ -68,8 +75,8 @@ class AgenteDaClinicaTest {
         when(modelo.getOptions()).thenReturn(ChatOptions.builder().build());
         when(atendimento.pedirToken(TELEFONE)).thenReturn(
                 new PedidoDeToken(Situacao.EMITIDO, TOKEN, OffsetDateTime.parse("2026-12-24T02:30:00Z")));
-        when(ferramentas.usar(eq(TOKEN), any())).thenAnswer(chamada -> {
-            Function<ToolCallbackProvider, ?> acao = chamada.getArgument(1);
+        when(ferramentas.usar(eq(TOKEN), any(), any())).thenAnswer(chamada -> {
+            Function<ToolCallbackProvider, ?> acao = chamada.getArgument(2);
             return acao.apply(ToolCallbackProvider.from(List.of()));
         });
     }
@@ -78,14 +85,14 @@ class AgenteDaClinicaTest {
     void devolveOTextoDoModelo() {
         modeloResponde("  Você tem uma consulta amanhã.\n", "end_turn");
 
-        assertThat(agente("chave").responder(TELEFONE, "tenho consulta?")).contains("Você tem uma consulta amanhã.");
+        assertThat(texto(agente("chave").responder(TELEFONE, "tenho consulta?"))).contains("Você tem uma consulta amanhã.");
     }
 
     @Test
     void quebraDeLinhaEscritaComoTextoViraQuebraDeVerdade() {
         modeloResponde("Horários:\\n- 08:00", "end_turn");
 
-        assertThat(agente("chave").responder(TELEFONE, "tem horário?")).contains("Horários:\n- 08:00");
+        assertThat(texto(agente("chave").responder(TELEFONE, "tem horário?"))).contains("Horários:\n- 08:00");
     }
 
     @Test
@@ -118,10 +125,35 @@ class AgenteDaClinicaTest {
     }
 
     @Test
+    void comPedidoPendenteOPacienteLeOResumoDoCodigoENaoOTextoDoModelo() {
+        PedidoPendente pendente = new PedidoPendente("p1", Alteracao.AGENDAR, Map.of(), "Limpeza com Dra. Ana Ribeiro");
+        when(ferramentas.usar(eq(TOKEN), any(), any())).thenAnswer(chamada -> {
+            // Faz o papel da ferramenta agendar, chamada pelo modelo no meio da resposta.
+            PedidoDaVez daVez = chamada.getArgument(1);
+            daVez.registrar(pendente);
+            return Optional.of("Marquei pra você!");
+        });
+
+        RespostaDoAgente resposta = agente("chave").responder(TELEFONE, "marca com a Dra. Ana").orElseThrow();
+
+        assertThat(resposta).isEqualTo(new RespostaDoAgente(pendente.textoDaConfirmacao(), Optional.of("p1")));
+        verify(pedidos).guardar(TELEFONE, pendente);
+        verify(memoria).guardar(TELEFONE, "marca com a Dra. Ana", pendente.textoDaConfirmacao());
+    }
+
+    @Test
+    void semPedidoNaoHaBotoesNemNadaGuardado() {
+        modeloResponde("Tem às 09:00.", "end_turn");
+
+        assertThat(agente("chave").responder(TELEFONE, "tem horário?").orElseThrow().pedidoPendente()).isEmpty();
+        verifyNoInteractions(pedidos);
+    }
+
+    @Test
     void falhaNaoEntraNaMemoria() {
         modeloResponde("", "end_turn");
 
-        assertThat(agente("chave").responder(TELEFONE, "oi")).contains(AgenteDaClinica.INDISPONIVEL);
+        assertThat(texto(agente("chave").responder(TELEFONE, "oi"))).contains(AgenteDaClinica.INDISPONIVEL);
         verify(memoria, never()).guardar(anyString(), anyString(), anyString());
     }
 
@@ -130,7 +162,7 @@ class AgenteDaClinicaTest {
     void acimaDoLimiteAvisaSemChamarOModelo(Decisao decisao, String trechoDoAviso) {
         when(limite.avaliar(TELEFONE)).thenReturn(decisao);
 
-        assertThat(agente("chave").responder(TELEFONE, "oi").orElseThrow()).contains(trechoDoAviso);
+        assertThat(agente("chave").responder(TELEFONE, "oi").orElseThrow().texto()).contains(trechoDoAviso);
         verifyNoInteractions(atendimento, ferramentas);
     }
 
@@ -138,7 +170,7 @@ class AgenteDaClinicaTest {
     void quemJaFoiAvisadoNaoRecebeOutraResposta() {
         when(limite.avaliar(TELEFONE)).thenReturn(Decisao.IGNORAR);
 
-        assertThat(agente("chave").responder(TELEFONE, "oi")).isEmpty();
+        assertThat(texto(agente("chave").responder(TELEFONE, "oi"))).isEmpty();
         verifyNoInteractions(atendimento, ferramentas);
     }
 
@@ -146,7 +178,7 @@ class AgenteDaClinicaTest {
     void redisForaDoArViraAvisoSemGastarOModelo() {
         when(limite.avaliar(TELEFONE)).thenThrow(new QueryTimeoutException("Redis"));
 
-        assertThat(agente("chave").responder(TELEFONE, "oi")).contains(AgenteDaClinica.INDISPONIVEL);
+        assertThat(texto(agente("chave").responder(TELEFONE, "oi"))).contains(AgenteDaClinica.INDISPONIVEL);
         verifyNoInteractions(atendimento, ferramentas);
     }
 
@@ -164,13 +196,13 @@ class AgenteDaClinicaTest {
     void semTokenMandaPraRecepcaoSemChamarOModelo(Situacao situacao) {
         when(atendimento.pedirToken(TELEFONE)).thenReturn(new PedidoDeToken(situacao, null, null));
 
-        assertThat(agente("chave").responder(TELEFONE, "oi")).contains(AgenteDaClinica.FALE_COM_A_RECEPCAO);
+        assertThat(texto(agente("chave").responder(TELEFONE, "oi"))).contains(AgenteDaClinica.FALE_COM_A_RECEPCAO);
         verifyNoInteractions(ferramentas);
     }
 
     @Test
     void semChaveOAgenteFicaDesligado() {
-        assertThat(agente("").responder(TELEFONE, "oi")).contains(AgenteDaClinica.INDISPONIVEL);
+        assertThat(texto(agente("").responder(TELEFONE, "oi"))).contains(AgenteDaClinica.INDISPONIVEL);
         verifyNoInteractions(atendimento, ferramentas);
     }
 
@@ -178,27 +210,31 @@ class AgenteDaClinicaTest {
     void avisoDoLimiteDeFerramentasNaoChegaAoPaciente() {
         modeloResponde("Total tool call limit (6) exceeded for this turn", ToolCallLimitExceededException.FINISH_REASON);
 
-        assertThat(agente("chave").responder(TELEFONE, "oi")).contains(AgenteDaClinica.INDISPONIVEL);
+        assertThat(texto(agente("chave").responder(TELEFONE, "oi"))).contains(AgenteDaClinica.INDISPONIVEL);
     }
 
     @Test
     void atendimentoForaDoArViraAviso() {
         when(atendimento.pedirToken(TELEFONE)).thenThrow(new ResourceAccessException("sem rede"));
 
-        assertThat(agente("chave").responder(TELEFONE, "oi")).contains(AgenteDaClinica.INDISPONIVEL);
+        assertThat(texto(agente("chave").responder(TELEFONE, "oi"))).contains(AgenteDaClinica.INDISPONIVEL);
     }
 
     @Test
     void falhaDoModeloViraAviso() {
         when(modelo.call(any(Prompt.class))).thenThrow(new IllegalStateException("ThrottlingException"));
 
-        assertThat(agente("chave").responder(TELEFONE, "oi")).contains(AgenteDaClinica.INDISPONIVEL);
+        assertThat(texto(agente("chave").responder(TELEFONE, "oi"))).contains(AgenteDaClinica.INDISPONIVEL);
+    }
+
+    private static Optional<String> texto(Optional<RespostaDoAgente> resposta) {
+        return resposta.map(RespostaDoAgente::texto);
     }
 
     private AgenteDaClinica agente(String chave) {
         Clock relogio = Clock.fixed(Instant.parse("2026-12-24T01:30:00Z"), ZoneOffset.UTC);
         return new AgenteDaClinica(ChatClient.builder(modelo), atendimento, ferramentas,
-                new PropriedadesDoAtendimento("http://atendimento", chave), limite, memoria, relogio, "America/Bahia");
+                new PropriedadesDoAtendimento("http://atendimento", chave), limite, memoria, pedidos, relogio, "America/Bahia");
     }
 
     private void modeloResponde(String texto, String motivoDoFim) {

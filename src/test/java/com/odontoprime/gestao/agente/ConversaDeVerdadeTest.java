@@ -26,7 +26,7 @@ class ConversaDeVerdadeTest extends TesteDeIntegracao {
     void respondeAPergunta() {
         relogio.ajustar(OffsetDateTime.now());   // o relógio dos testes fica em outubro
 
-        String resposta = agente.responder(System.getenv("TELEFONE"), System.getenv("PERGUNTA")).orElseThrow();
+        String resposta = agente.responder(System.getenv("TELEFONE"), System.getenv("PERGUNTA")).orElseThrow().texto();
 
         System.out.println("\n>>> " + resposta + "\n");
         assertThat(resposta).isNotEqualTo(AgenteDaClinica.INDISPONIVEL);

@@ -1,6 +1,8 @@
 package com.odontoprime.gestao.relacionamento.telegram;
 
 import com.odontoprime.gestao.agente.AgenteDaClinica;
+import com.odontoprime.gestao.agente.ConfirmacaoDoPedido;
+import com.odontoprime.gestao.agente.RespostaDoAgente;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.DisposableBean;
@@ -28,11 +30,13 @@ public class ConversaComOAgente implements DisposableBean {
     private static final Logger log = LoggerFactory.getLogger(ConversaComOAgente.class);
 
     private final AgenteDaClinica agente;
+    private final ConfirmacaoDoPedido confirmacao;
     private final ClienteTelegram telegram;
     private final List<ThreadPoolExecutor> filas;
 
-    public ConversaComOAgente(AgenteDaClinica agente, ClienteTelegram telegram) {
+    public ConversaComOAgente(AgenteDaClinica agente, ConfirmacaoDoPedido confirmacao, ClienteTelegram telegram) {
         this.agente = agente;
+        this.confirmacao = confirmacao;
         this.telegram = telegram;
         CustomizableThreadFactory threads = new CustomizableThreadFactory("agente-");
         this.filas = IntStream.range(0, FILAS)
@@ -51,21 +55,52 @@ public class ConversaComOAgente implements DisposableBean {
             telegram.enviarMensagem(chatId, MENSAGEM_LONGA);
             return;
         }
-        try {
-            // A mesma conversa cai sempre na mesma fila, de uma thread só: as respostas saem em ordem.
-            filas.get(Math.floorMod(Long.hashCode(chatId), FILAS)).execute(() -> responder(chatId, telefone, texto));
-        } catch (RejectedExecutionException e) {
+        if (!enfileirar(chatId, () -> agente.responder(telefone, texto).ifPresent(resposta -> enviar(chatId, resposta)))) {
             telegram.enviarMensagem(chatId, OCUPADO);
         }
     }
 
-    private void responder(long chatId, String telefone, String texto) {
+    /** O toque no botão de um pedido. Devolve false se a fila está cheia: nada foi feito, e dá pra tocar de novo. */
+    public boolean receberToque(long chatId, String telefone, String pedidoId, boolean confirmou) {
+        return enfileirar(chatId, () -> telegram.enviarMensagem(chatId, confirmou
+                ? confirmacao.confirmar(telefone, pedidoId)
+                : confirmacao.desistir(telefone, pedidoId)));
+    }
+
+    // A mesma conversa cai sempre na mesma fila, de uma thread só: mensagens e toques são tratados em ordem.
+    private boolean enfileirar(long chatId, Runnable tarefa) {
         try {
-            telegram.mostrarDigitando(chatId);
-            agente.responder(telefone, texto).ifPresent(resposta -> telegram.enviarMensagem(chatId, resposta));
+            filas.get(Math.floorMod(Long.hashCode(chatId), FILAS)).execute(() -> tratar(chatId, tarefa));
+            return true;
+        } catch (RejectedExecutionException e) {
+            return false;
+        }
+    }
+
+    private void enviar(long chatId, RespostaDoAgente resposta) {
+        if (resposta.pedidoPendente().isPresent()) {
+            telegram.enviarComBotoes(chatId, resposta.texto(), BotoesDoPedido.para(resposta.pedidoPendente().get()));
+        } else {
+            telegram.enviarMensagem(chatId, resposta.texto());
+        }
+    }
+
+    private void tratar(long chatId, Runnable tarefa) {
+        try {
+            mostrarDigitando(chatId);
+            tarefa.run();
         } catch (RestClientException e) {
             // Só o nome da exceção: a mensagem traz a URL, e a URL traz o token do bot.
             log.warn("Falha ao responder a conversa pelo Telegram ({})", e.getClass().getSimpleName());
+        }
+    }
+
+    // É só um enfeite: se falhar, a resposta (ou a confirmação que o paciente já tocou) segue.
+    private void mostrarDigitando(long chatId) {
+        try {
+            telegram.mostrarDigitando(chatId);
+        } catch (RestClientException e) {
+            log.debug("Não deu pra mostrar o digitando ({})", e.getClass().getSimpleName());
         }
     }
 
